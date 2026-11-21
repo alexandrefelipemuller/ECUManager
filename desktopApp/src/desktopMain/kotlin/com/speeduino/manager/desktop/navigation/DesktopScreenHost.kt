@@ -199,6 +199,7 @@ internal fun ScreenHost(
         )
         DesktopRoute.Tools,
         DesktopRoute.RestorePoints,
+        DesktopRoute.FirmwareFlash,
         DesktopRoute.LogMap,
         DesktopRoute.LogsEcuTools,
         DesktopRoute.LogViewer,
@@ -220,6 +221,7 @@ internal fun ScreenHost(
             onOpenInstitutional = onOpenInstitutional,
             onOpenHistoricalLogViewer = onOpenHistoricalLogViewer,
             onOpenRestorePoints = { onOpenRoute(DesktopRoute.RestorePoints) },
+            onOpenFirmwareFlash = { onOpenRoute(DesktopRoute.FirmwareFlash) },
             onOpenLogMap = { path -> controller.logMapPath.value = path; onOpenRoute(DesktopRoute.LogMap) },
             logMapPath = controller.logMapPath.collectAsState().value
         )

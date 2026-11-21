@@ -41,6 +41,7 @@ kotlin {
             dependencies {
                 implementation("io.ecucore:core-runtime")
                 implementation("io.ecucore:core-tuning")
+                implementation("com.fazecast:jSerialComm:2.11.0")
                 implementation(compose.desktop.currentOs)
                 implementation(compose.material3)
                 implementation(compose.materialIconsExtended)

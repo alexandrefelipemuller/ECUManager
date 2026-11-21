@@ -1,6 +1,7 @@
 package com.speeduino.manager.desktop.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import io.ecucore.EcuLiveData
 import com.speeduino.manager.desktop.DesktopSpeeduinoController
 import com.speeduino.manager.desktop.LogsEcuToolsScreenDesktop
@@ -26,6 +27,7 @@ internal fun LogsRouteHost(
     onOpenInstitutional: () -> Unit,
     onOpenHistoricalLogViewer: (String) -> Unit,
     onOpenRestorePoints: () -> Unit = {},
+    onOpenFirmwareFlash: () -> Unit = {},
     onOpenLogMap: (String) -> Unit = {},
     logMapPath: String? = null
 ) {
@@ -43,10 +45,15 @@ internal fun LogsRouteHost(
             onOpenInstitutional = onOpenInstitutional,
             onOpenHistoricalLogViewer = onOpenHistoricalLogViewer,
             onOpenRestorePoints = onOpenRestorePoints,
+            onOpenFirmwareFlash = onOpenFirmwareFlash,
             onOpenLogMap = onOpenLogMap
         )
         DesktopRoute.LogMap -> com.speeduino.manager.desktop.feature.logs.LogMapScreenDesktop(logMapPath)
         DesktopRoute.RestorePoints -> com.speeduino.manager.desktop.feature.app.RestorePointsScreenDesktop(controller)
+        DesktopRoute.FirmwareFlash -> com.speeduino.manager.desktop.feature.firmware.FirmwareFlashScreenDesktop(
+            controller = controller.firmwareFlash,
+            ecuConnected = controller.connectionState.collectAsState().value.isConnected,
+        )
         DesktopRoute.RealTimeMonitor -> RealTimeMonitorScreenDesktop(controller, liveData)
         DesktopRoute.LogViewer -> LogViewerScreenDesktop(controller)
         DesktopRoute.LogAnalyzer -> LogAnalyzerScreenDesktop(controller)

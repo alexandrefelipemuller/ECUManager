@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
@@ -56,6 +57,7 @@ internal fun LogsEcuToolsScreenDesktop(
     onOpenInstitutional: () -> Unit,
     onOpenHistoricalLogViewer: (String) -> Unit,
     onOpenRestorePoints: () -> Unit = {},
+    onOpenFirmwareFlash: () -> Unit = {},
     onOpenLogMap: (String) -> Unit = {}
 ) {
     val strings = LocalStrings.current
@@ -94,6 +96,7 @@ internal fun LogsEcuToolsScreenDesktop(
         }
         KioskPanelCard(strings["nav.sectionMore"]) {
             KioskFeatureCard(strings["restore_points_title"], strings["restore_points_description"], icon = Icons.Default.FolderOpen, large = true, onClick = onOpenRestorePoints)
+            KioskFeatureCard(strings["firmware_title"], strings["firmware_card_description"], icon = Icons.Default.Memory, large = true, onClick = onOpenFirmwareFlash)
             KioskFeatureCard(strings["app.settingsTitle"], icon = Icons.Default.Settings, large = true, onClick = onOpenSettings)
             KioskFeatureCard(strings["label.institutionalTitle"], icon = Icons.Default.Info, large = true, onClick = onOpenInstitutional)
         }

@@ -57,6 +57,7 @@ internal enum class DesktopRoute(
     LogsEcuTools("route.logsEcuTools", "label.logsEcuToolsTitle", Icons.Default.Build),
     LogMap("log_map_title", "log_map_title", Icons.Default.Build),
     RestorePoints("restore_points_title", "restore_points_title", Icons.Default.Build),
+    FirmwareFlash("firmware_title", "firmware_title", Icons.Default.Build),
     RevLimiter("config_rev_limiter_title", "config_rev_limiter_title", Icons.Default.Settings),
     Ms2Wue("ms2_wue_title", "ms2_wue_title", Icons.Default.Settings),
     Ms2Idle("ms2_idle_title", "ms2_idle_title", Icons.Default.Settings)
@@ -109,6 +110,7 @@ internal fun parentRoute(route: DesktopRoute): DesktopRoute? {
         DesktopRoute.ConfigsTuning -> DesktopRoute.EngineSetup
         DesktopRoute.LogsEcuTools,
         DesktopRoute.RestorePoints,
+        DesktopRoute.FirmwareFlash,
         DesktopRoute.LogMap -> DesktopRoute.Tools
         else -> null
     }

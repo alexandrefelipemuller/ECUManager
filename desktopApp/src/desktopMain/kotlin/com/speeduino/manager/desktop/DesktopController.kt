@@ -1178,6 +1178,15 @@ internal class DesktopSpeeduinoController(
     private val _restorePoints = MutableStateFlow(restorePointStore.list())
     val restorePoints = _restorePoints.asStateFlow()
 
+    val firmwareFlash by lazy {
+        com.speeduino.manager.desktop.firmware.FirmwareFlashController(
+            scope = scope,
+            cacheDir = DesktopSettingsStore.settingsDir().resolve("firmware"),
+            isEcuConnected = { _connectionState.value.isConnected },
+            disconnectEcu = ::disconnect,
+        )
+    }
+
     private fun refreshRestorePoints() {
         _restorePoints.value = restorePointStore.list()
     }
