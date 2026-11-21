@@ -53,6 +53,7 @@ internal fun LogsRouteHost(
         DesktopRoute.FirmwareFlash -> com.speeduino.manager.desktop.feature.firmware.FirmwareFlashScreenDesktop(
             controller = controller.firmwareFlash,
             ecuConnected = controller.connectionState.collectAsState().value.isConnected,
+            onOpenRestorePoints = onOpenRestorePoints,
         )
         DesktopRoute.RealTimeMonitor -> RealTimeMonitorScreenDesktop(controller, liveData)
         DesktopRoute.LogViewer -> LogViewerScreenDesktop(controller)

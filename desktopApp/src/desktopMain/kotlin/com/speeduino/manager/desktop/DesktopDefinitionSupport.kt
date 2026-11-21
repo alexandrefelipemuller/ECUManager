@@ -134,6 +134,29 @@ internal class DesktopDefinitionRepository(
     private val definitionsDir = baseDir.resolve("definitions").apply { mkdirs() }
     private val cachedManifestFile = catalogDir.resolve(MANIFEST_FILE)
 
+    /**
+     * INIs oficiais baixados junto com um firmware gravado pelo app (speeduino.com/fw/<v>.ini).
+     * Ficam fora de [definitionsDir] para não aparecerem como "importados" pelo usuário.
+     */
+    private val firmwareDefinitionsDir = baseDir.resolve("firmware").apply { mkdirs() }
+
+    /** Baixa e valida o INI da versão; devolve a assinatura declarada nele. */
+    fun downloadFirmwareDefinition(version: String): String {
+        val bytes = httpGetBytes(io.ecucore.firmware.SpeeduinoFirmwareCatalog.iniUrl(version))
+        val definition = IniParser.parse("$version.ini", String(bytes, Charsets.ISO_8859_1))
+        require(definition.signature.isNotBlank()) { "INI de $version sem assinatura" }
+        firmwareDefinitionsDir.resolve("$version.ini").writeBytes(bytes)
+        return definition.signature
+    }
+
+    /** INI de firmware baixado cuja assinatura bate exatamente com a da ECU. */
+    fun findFirmwareDefinition(signature: String): IniDefinition? =
+        firmwareDefinitionsDir.listFiles { f -> f.isFile && f.extension.equals("ini", ignoreCase = true) }
+            ?.sortedByDescending { it.lastModified() }
+            ?.asSequence()
+            ?.mapNotNull { runCatching { IniParser.parse(it.name, it.readText(Charsets.ISO_8859_1)) }.getOrNull() }
+            ?.firstOrNull { IniCatalogMatcher.matchesSignature(signature, it.signature) }
+
     fun loadCatalog(forceRefresh: Boolean = false): List<IniCatalogEntry> {
         if (forceRefresh || !cachedManifestFile.exists()) {
             refreshCatalog()

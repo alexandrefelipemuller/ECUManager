@@ -14,6 +14,7 @@ import io.ecucore.EcuClient
 import io.ecucore.EcuLiveData
 import io.ecucore.definition.IniCatalogEntry
 import io.ecucore.definition.IniDefinition
+import io.ecucore.definition.IniCatalogMatcher
 import io.ecucore.shared.Logger
 import io.ecucore.compare.BeforeAfterLogComparator
 import io.ecucore.compare.LogCompareException
@@ -1184,6 +1185,12 @@ internal class DesktopSpeeduinoController(
             cacheDir = DesktopSettingsStore.settingsDir().resolve("firmware"),
             isEcuConnected = { _connectionState.value.isConnected },
             disconnectEcu = ::disconnect,
+            createRestorePoint = { name -> createRestorePointNow(name) },
+            downloadFirmwareIni = { version -> definitionRepository.downloadFirmwareDefinition(version) },
+            reconnectSerial = { port ->
+                val baud = _desktopSettings.value.lastSerialBaudRate ?: 115200
+                connectSerial(port, baud)
+            },
         )
     }
 
@@ -1193,25 +1200,28 @@ internal class DesktopSpeeduinoController(
 
     /** Baixa a configuração atual da ECU (se conectada) e a guarda como ponto de restauração. */
     internal fun createRestorePoint(name: String?) {
-        scope.launch(Dispatchers.IO) {
-            if (_connectionState.value.isConnected) {
-                if (!downloadAllConfigs(autoRestartStream = true)) return@launch
-            }
-            val source = localSessionDir ?: configManager.latestSavedConfig()
-            if (source == null) {
-                _configState.value = _configState.value.copy(isBusy = false, message = LocalizationManager.currentStrings()["restore_points_create_failed"])
-                return@launch
-            }
-            val info = _firmwareInfo.value
-            runCatching {
-                restorePointStore.create(source, name, info?.family?.name, info?.productString ?: info?.signature)
-            }.onSuccess {
-                refreshRestorePoints()
-                _configState.value = _configState.value.copy(isBusy = false, message = LocalizationManager.currentStrings()["restore_points_created"])
-            }.onFailure {
-                _configState.value = _configState.value.copy(isBusy = false, message = LocalizationManager.currentStrings()["restore_points_create_failed"] + " " + (it.message ?: ""))
-            }
+        scope.launch(Dispatchers.IO) { createRestorePointNow(name) }
+    }
+
+    /** Versão aguardável de [createRestorePoint]; true se o ponto foi criado. */
+    internal suspend fun createRestorePointNow(name: String?): Boolean = withContext(Dispatchers.IO) {
+        if (_connectionState.value.isConnected) {
+            if (!downloadAllConfigs(autoRestartStream = true)) return@withContext false
         }
+        val source = localSessionDir ?: configManager.latestSavedConfig()
+        if (source == null) {
+            _configState.value = _configState.value.copy(isBusy = false, message = LocalizationManager.currentStrings()["restore_points_create_failed"])
+            return@withContext false
+        }
+        val info = _firmwareInfo.value
+        runCatching {
+            restorePointStore.create(source, name, info?.family?.name, info?.productString ?: info?.signature)
+        }.onSuccess {
+            refreshRestorePoints()
+            _configState.value = _configState.value.copy(isBusy = false, message = LocalizationManager.currentStrings()["restore_points_created"])
+        }.onFailure {
+            _configState.value = _configState.value.copy(isBusy = false, message = LocalizationManager.currentStrings()["restore_points_create_failed"] + " " + (it.message ?: ""))
+        }.isSuccess
     }
 
     /** Grava o ponto de restauração na ECU, com backup de segurança e checagem de CRC32 (ecu-core). */
@@ -2016,6 +2026,10 @@ internal class DesktopSpeeduinoController(
             }
         }
 
+        if (settings.iniSelectionMode == IniSelectionMode.AUTOMATIC && applyFirmwareIniIfExact(activeClient, signature, settings)) {
+            return
+        }
+
         val definition = when {
             settings.iniSelectionMode == IniSelectionMode.MANUAL &&
                 settings.iniSelectionSource == IniSelectionSource.IMPORTED &&
@@ -2054,6 +2068,25 @@ internal class DesktopSpeeduinoController(
         } else {
             lastIniDefinitionSignature = signature
         }
+    }
+
+    /**
+     * Depois de gravar um firmware pelo app, o INI oficial daquela versão fica em cache. Ele é usado
+     * quando o catálogo não tem a assinatura exata (o catálogo cairia para a versão "mais próxima",
+     * cujo layout de páginas pode não ser o mesmo).
+     */
+    private fun applyFirmwareIniIfExact(activeClient: EcuTransport, signature: String, settings: DesktopSettingsState): Boolean {
+        val firmwareDefinition = definitionRepository.findFirmwareDefinition(signature) ?: return false
+        val catalogEntry = runCatching { resolveCatalogEntryForSignature(signature, settings) }.getOrNull()
+        if (catalogEntry != null && IniCatalogMatcher.matchesSignature(signature, catalogEntry.signaturePattern)) return false
+        _activeIniCatalogEntry.value = null
+        _activeIniDefinition.value = firmwareDefinition
+        if (!activeClient.applyIniDefinition(firmwareDefinition)) {
+            _lastError.value = "Falha ao aplicar definicao .ini ${firmwareDefinition.sourceName}"
+        } else {
+            lastIniDefinitionSignature = signature
+        }
+        return true
     }
 
     private fun describeIniCatalogError(category: IniCatalogErrorCategory, error: Throwable): String {

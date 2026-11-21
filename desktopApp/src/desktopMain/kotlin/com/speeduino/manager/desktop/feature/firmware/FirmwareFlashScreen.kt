@@ -9,6 +9,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,7 +37,11 @@ import io.ecucore.firmware.FlashPhase
 
 /** Grava firmware oficial (ou um .hex local) na ECU pelo cabo USB. */
 @Composable
-internal fun FirmwareFlashScreenDesktop(controller: FirmwareFlashController, ecuConnected: Boolean) {
+internal fun FirmwareFlashScreenDesktop(
+    controller: FirmwareFlashController,
+    ecuConnected: Boolean,
+    onOpenRestorePoints: () -> Unit,
+) {
     val strings = LocalStrings.current
     val state by controller.state.collectAsState()
     var confirming by remember { mutableStateOf(false) }
@@ -105,13 +110,28 @@ internal fun FirmwareFlashScreenDesktop(controller: FirmwareFlashController, ecu
             if (state.ports.isEmpty()) Hint(strings["firmware_no_ports"])
         }
 
-        if (ecuConnected && !running) Hint(strings["firmware_will_disconnect"])
+        Section(strings["firmware_step_options"]) {
+            CheckRow(
+                text = strings["firmware_opt_restore_point"],
+                checked = state.saveRestorePoint && ecuConnected,
+                enabled = ecuConnected && !running,
+                onChange = controller::setSaveRestorePoint,
+            )
+            if (!ecuConnected) Hint(strings["firmware_opt_restore_point_offline"])
+            CheckRow(
+                text = strings["firmware_opt_reconnect"],
+                checked = state.reconnectAfter,
+                enabled = !running,
+                onChange = controller::setReconnectAfter,
+            )
+            if (ecuConnected && !running) Hint(strings["firmware_will_disconnect"])
+        }
 
         Button(onClick = { confirming = true }, enabled = state.canFlash, modifier = Modifier.fillMaxWidth()) {
             Text(strings["firmware_flash_action"])
         }
 
-        StatusBlock(state.status, onCancel = controller::cancel)
+        StatusBlock(state.status, onCancel = controller::cancel, onOpenRestorePoints = onOpenRestorePoints)
 
         if (state.log.isNotEmpty()) {
             TextButton(onClick = { showLog = !showLog }) {
@@ -144,10 +164,14 @@ internal fun FirmwareFlashScreenDesktop(controller: FirmwareFlashController, ecu
 }
 
 @Composable
-private fun StatusBlock(status: FirmwareFlashStatus, onCancel: () -> Unit) {
+private fun StatusBlock(status: FirmwareFlashStatus, onCancel: () -> Unit, onOpenRestorePoints: () -> Unit) {
     val strings = LocalStrings.current
     when (status) {
         FirmwareFlashStatus.Idle -> Unit
+        FirmwareFlashStatus.SavingRestorePoint -> {
+            Text(strings["firmware_status_restore_point"])
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
         FirmwareFlashStatus.Downloading -> {
             Text(strings["firmware_status_downloading"])
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -169,7 +193,14 @@ private fun StatusBlock(status: FirmwareFlashStatus, onCancel: () -> Unit) {
             Hint(strings["firmware_do_not_unplug"], error = true)
             OutlinedButton(onClick = onCancel) { Text(strings["action.cancel"]) }
         }
-        FirmwareFlashStatus.Success -> Text(strings["firmware_status_success"], color = MaterialTheme.colorScheme.primary)
+        is FirmwareFlashStatus.Success -> {
+            Text(
+                strings[if (status.reconnecting) "firmware_status_success_reconnecting" else "firmware_status_success"],
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Hint(strings["firmware_after_flash_hint"])
+            OutlinedButton(onClick = onOpenRestorePoints) { Text(strings["restore_points_title"]) }
+        }
         is FirmwareFlashStatus.Failed -> Text(strings[status.errorKey], color = MaterialTheme.colorScheme.error)
     }
 }
@@ -184,6 +215,14 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             content()
         }
+    }
+}
+
+@Composable
+private fun CheckRow(text: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        Text(text, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

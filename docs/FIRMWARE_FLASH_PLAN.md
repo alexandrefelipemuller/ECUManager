@@ -59,6 +59,6 @@ Endpoints:
 
 1. [x] ecu-core: parser HEX, catálogo, detecção de placa, protocolo STK500v2 (com testes).
 2. [x] `Stk500v2Programmer` (ecu-core) + `JSerialCommFirmwarePort` + tela Ferramentas → Atualizar firmware (só Mega2560). Falta validar em hardware real.
-3. [ ] Integração ponto de restauração + INI + reconexão.
+3. [x] Ponto de restauração antes de gravar, INI oficial da versão (fallback quando o catálogo não tem a assinatura exata) e reconexão automática.
 4. [ ] STM32 via dfu-util.
 5. [ ] Teensy via teensy_loader_cli.
