@@ -53,6 +53,7 @@ internal fun ConnectionRouteHost(
             onOpenConnectionSettings = onOpenConnectionSettings,
             onOpenBluetoothConnection = onOpenBluetoothConnection,
             onOpenUsbSerialConnection = onOpenUsbSerialConnection,
+            onOpenSerialTunnel = onOpenSerialTunnel,
             onOpenLogsEcuTools = onOpenLogsEcuTools,
             onOpenInstitutional = onOpenInstitutional
         )

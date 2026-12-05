@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -184,6 +185,11 @@ internal fun HomeScreenDesktop(
                     }
                 }
             }
+        }
+
+        // Primeiro acesso de quem usa o celular com central sem Wi-Fi: precisa estar à vista.
+        KioskFeatureCard(strings[DesktopRoute.SerialTunnel.labelKey], strings["proxy_home_description"], Icons.Default.Wifi, large = true) {
+            openRoute(DesktopRoute.SerialTunnel)
         }
 
         KioskPanelCard(strings["home.exploreTitle"]) {

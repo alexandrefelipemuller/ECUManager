@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -33,6 +35,7 @@ import com.speeduino.manager.desktop.LocalStrings
 import com.speeduino.manager.desktop.SerialPortInfo
 import com.speeduino.manager.desktop.ui.DropdownField
 import com.speeduino.manager.desktop.ui.InfoRow
+import com.speeduino.manager.desktop.ui.KioskFeatureCard
 import com.speeduino.manager.desktop.ui.StatusPill
 
 @Composable
@@ -54,6 +57,7 @@ internal fun DiagnosticScreen(
     onOpenConnectionSettings: () -> Unit = {},
     onOpenBluetoothConnection: () -> Unit = {},
     onOpenUsbSerialConnection: () -> Unit = {},
+    onOpenSerialTunnel: () -> Unit = {},
     onOpenLogsEcuTools: () -> Unit = {},
     onOpenInstitutional: () -> Unit = {}
 ) {
@@ -75,6 +79,13 @@ internal fun DiagnosticScreen(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        KioskFeatureCard(
+            strings["label.serialTunnel"],
+            strings["proxy_home_description"],
+            Icons.Default.Wifi,
+            large = true,
+            onClick = onOpenSerialTunnel
+        )
         ConnectionCard(
             host = host,
             port = port,

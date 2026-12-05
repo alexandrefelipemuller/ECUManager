@@ -6,12 +6,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
-import java.io.IOException
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -45,6 +45,7 @@ internal class SerialTunnelService(private val scope: CoroutineScope) {
     private var job: Job? = null
     private var serverSocket: ServerSocket? = null
     private var serialConnection: EcuSerialConnection? = null
+    private var clientSocket: Socket? = null
 
     fun start(serialPortDescriptor: String, baudRate: Int, tcpPort: Int) {
         stop()
@@ -65,6 +66,7 @@ internal class SerialTunnelService(private val scope: CoroutineScope) {
                 serverSocket = server
                 while (true) {
                     val socket = server.accept()
+                    clientSocket = socket
                     Logger.i(TAG, "Client connected from ${socket.inetAddress?.hostAddress}")
                     handleClient(socket, serial)
                     Logger.i(TAG, "Client disconnected, waiting for next connection")
@@ -78,12 +80,15 @@ internal class SerialTunnelService(private val scope: CoroutineScope) {
                         bytesFromSerial = 0
                     )
                 }
-            } catch (e: IOException) {
-                // Expected when stop()/server.close() is called while accept() is blocked.
-                Logger.i(TAG, "Tunnel listener stopped: ${e.message}")
             } catch (e: Exception) {
-                Logger.e(TAG, "Tunnel failed", e)
-                _state.value = _state.value.copy(status = SerialTunnelStatus.ERROR, errorMessage = e.message ?: e.toString())
+                // stop() cancela o job antes de fechar o socket: aí a exceção do accept() é esperada.
+                // Com o job ativo é falha de verdade (porta TCP ocupada, serial que não abriu).
+                if (isActive) {
+                    Logger.e(TAG, "Tunnel failed", e)
+                    _state.value = _state.value.copy(status = SerialTunnelStatus.ERROR, errorMessage = e.message ?: e.toString())
+                } else {
+                    Logger.i(TAG, "Tunnel listener stopped: ${e.message}")
+                }
             }
         }
     }
@@ -155,6 +160,9 @@ internal class SerialTunnelService(private val scope: CoroutineScope) {
         job = null
         runCatching { serverSocket?.close() }
         serverSocket = null
+        // Sem isto o celular continuava conectado depois de parar o proxy.
+        runCatching { clientSocket?.close() }
+        clientSocket = null
         runCatching { serialConnection?.disconnect() }
         serialConnection = null
         _state.value = SerialTunnelState()
@@ -162,12 +170,33 @@ internal class SerialTunnelService(private val scope: CoroutineScope) {
 
     private fun discoverLocalAddresses(): List<String> {
         return runCatching {
-            NetworkInterface.getNetworkInterfaces().asSequence()
-                .filter { it.isUp && !it.isLoopback }
-                .flatMap { it.inetAddresses.asSequence() }
-                .mapNotNull { it.hostAddress }
-                .filter { !it.contains(":") }
-                .toList()
+            lanAddresses(
+                NetworkInterface.getNetworkInterfaces().asSequence()
+                    .filter { it.isUp && !it.isLoopback }
+                    .flatMap { nic ->
+                        nic.inetAddresses.asSequence()
+                            .mapNotNull { it.hostAddress }
+                            .filter { !it.contains(":") }
+                            .map { NicAddress("${nic.name} ${nic.displayName}", it) }
+                    }
+                    .toList()
+            )
         }.getOrDefault(emptyList())
     }
+}
+
+internal data class NicAddress(val interfaceName: String, val address: String)
+
+/** Interfaces de VPN, contêiner ou máquina virtual, que o celular não alcança. */
+private val VIRTUAL_NIC = Regex(
+    "^(docker|br-|veth|virbr|lxc|lxd|tun|tap|utun|gpd|ppp|wg|zt|tailscale|vmnet|vboxnet)|virtualbox|vmware|hyper-v|vethernet",
+    RegexOption.IGNORE_CASE
+)
+
+/** Endereços a mostrar para o celular; se o filtro não sobrar nada, mostra todos. */
+internal fun lanAddresses(all: List<NicAddress>): List<String> {
+    val physical = all.filterNot { VIRTUAL_NIC.containsMatchIn(it.interfaceName) }
+    return physical.ifEmpty { all }
+        .map { it.address }
+        .sortedByDescending { it.startsWith("192.168.") }
 }

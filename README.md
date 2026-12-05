@@ -13,6 +13,7 @@ Cross-platform desktop client for Speeduino ECUs, built with Kotlin Multiplatfor
 ## Features
 
 - TCP (Wi-Fi) and Serial (USB/Bluetooth SPP) connections.
+- **Wi-Fi proxy for phone** (card on the home screen): shares an ECU connected by Bluetooth or USB with the Android/iOS app over Wi-Fi.
 - Dashboard with gauges (RPM, MAP, TPS, CLT) and basic status.
 - Editable maps: VE, Ignition, AFR, with color gradients.
 - Base map wizard with automatic generation.

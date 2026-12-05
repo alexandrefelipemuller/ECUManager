@@ -1,5 +1,6 @@
 package com.speeduino.manager.desktop
 
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -331,6 +332,14 @@ internal fun SerialTunnelScreenDesktop(controller: DesktopSpeeduinoController) {
     LaunchedEffect(Unit) {
         controller.refreshSerialPorts()
     }
+    // Com uma única porta e nada salvo, já deixa escolhida.
+    LaunchedEffect(serialPorts) {
+        val only = serialPorts.singleOrNull()?.systemPortName
+        if (only != null && selectedPort.isBlank()) {
+            selectedPort = only
+            manualPort = only
+        }
+    }
 
     val isRunning = tunnelState.status != SerialTunnelStatus.IDLE
 
@@ -355,6 +364,9 @@ internal fun SerialTunnelScreenDesktop(controller: DesktopSpeeduinoController) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                listOf("proxy_step_adapter", "proxy_step_start", "proxy_step_phone").forEach { key ->
+                    Text(text = strings[key], style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
 
@@ -375,7 +387,7 @@ internal fun SerialTunnelScreenDesktop(controller: DesktopSpeeduinoController) {
         }
 
         ConnectionProfileCard(
-            title = strings["label.usbSerialPort"],
+            title = strings["proxy_port_title"],
             subtitle = strings["label.usbSerialPortHelp"]
         ) {
             if (serialPorts.isNotEmpty() && !isRunning) {
@@ -428,7 +440,8 @@ internal fun SerialTunnelScreenDesktop(controller: DesktopSpeeduinoController) {
                             if (selectedPort.isNotBlank()) {
                                 controller.startSerialTunnel(selectedPort, parsedBaudRate, parsedTcpPort)
                             }
-                        }
+                        },
+                        enabled = selectedPort.isNotBlank()
                     ) {
                         Text(strings["label.serialTunnelStart"])
                     }
@@ -441,10 +454,11 @@ internal fun SerialTunnelScreenDesktop(controller: DesktopSpeeduinoController) {
         }
 
         if (isRunning) {
+            val failed = tunnelState.status == SerialTunnelStatus.ERROR
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
+                color = if (failed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
             ) {
                 Column(
@@ -467,18 +481,23 @@ internal fun SerialTunnelScreenDesktop(controller: DesktopSpeeduinoController) {
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Medium
                     )
-                    if (tunnelState.localAddresses.isNotEmpty()) {
+                    if (tunnelState.status != SerialTunnelStatus.ERROR && tunnelState.localAddresses.isNotEmpty()) {
                         Text(
                             text = strings["label.serialTunnelConnectHint"],
                             style = MaterialTheme.typography.bodyMedium
                         )
-                        tunnelState.localAddresses.forEach { address ->
-                            Text(
-                                text = "$address:${tunnelState.tcpPort}",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
+                        SelectionContainer {
+                            Column {
+                                tunnelState.localAddresses.forEach { address ->
+                                    Text(
+                                        text = "$address:${tunnelState.tcpPort}",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
                         }
+                        Text(text = strings["proxy_firewall_hint"], style = MaterialTheme.typography.bodySmall)
                     }
                     if (tunnelState.status == SerialTunnelStatus.CLIENT_CONNECTED) {
                         InfoRow(strings["label.serialTunnelBytesIn"], tunnelState.bytesFromClient.toString())
