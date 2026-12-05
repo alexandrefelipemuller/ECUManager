@@ -113,6 +113,54 @@ class DesktopControllerSimulatorTest {
         assertEquals(2, result.beforeSummary.coverageCells)
     }
 
+    private suspend fun DesktopSpeeduinoController.captureSomeSamples() {
+        startLogCapture(100)
+        logState.first { it.samplesCaptured >= 3 }
+    }
+
+    @Test
+    fun `parar a captura salva o log automaticamente`() = withController("speeduino_tcp_simulator.py") { controller, _ ->
+        controller.captureSomeSamples()
+        controller.stopLogCapture()
+
+        val file = File(controller.lastSavedLogPath.first { it != null }!!)
+        controller.logSaveStatus.first { it?.contains(file.absolutePath) == true }
+        assertTrue(file.name.matches(Regex("""speeduino_log_\d{8}_\d{6}\.csv""")), file.name)
+        assertEquals(controller.logSnapshot.value!!.entries.size + 1, file.readLines().size)
+        assertEquals(file.absolutePath, controller.analyzerLogFile.value)
+        assertEquals(false, controller.logSaveFailed.value)
+    }
+
+    @Test
+    fun `captura interrompida por desconexao e salva ao parar`() = withController("speeduino_tcp_simulator.py") { controller, _ ->
+        controller.captureSomeSamples()
+        controller.disconnect()
+        // Como no app Android, a desconexão não encerra a captura.
+        assertTrue(controller.logState.value.isRecording)
+        assertEquals(null, controller.lastSavedLogPath.value)
+
+        controller.stopLogCapture()
+        val file = File(controller.lastSavedLogPath.first { it != null }!!)
+        controller.logSaveStatus.first { it != null }
+        assertTrue(file.readLines().size > 3)
+    }
+
+    @Test
+    fun `falha no salvamento automatico e avisada`() = withController("speeduino_tcp_simulator.py") { controller, _ ->
+        // Um arquivo no lugar da pasta de logs impede a gravação.
+        val logs = File(System.getProperty("user.home"), "SpeeduinoManagerDesktop/logs")
+        logs.parentFile.mkdirs()
+        logs.writeText("")
+
+        controller.captureSomeSamples()
+        controller.stopLogCapture()
+
+        val status = controller.logSaveStatus.first { it != null }
+        assertEquals(LocalizationManager.currentStrings()["error_log_autosave_failed"], status)
+        assertTrue(controller.logSaveFailed.value)
+        assertEquals(null, controller.lastSavedLogPath.value)
+    }
+
     /** Lê a VE por um client independente, para não confundir o estado em memória com o gravado. */
     private suspend fun DesktopSpeeduinoController.disconnectAndReadVe(port: Int): VeTable {
         disconnect()

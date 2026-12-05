@@ -100,6 +100,14 @@ internal fun RealTimeMonitorScreenDesktop(
     var fileName by remember(strings) { mutableStateOf(strings["label.logFilenamePrefix"]) }
     var showSavedLogsDialog by remember { mutableStateOf(false) }
     val savedLogFiles = remember(lastSavedLogPath) { collectSavedLogFiles(lastSavedLogPath) }
+    val logSaveFailed by controller.logSaveFailed.collectAsState()
+    val signalNames = remember(liveData?.outputChannelBlockSize) {
+        // O Desktop não tem fonte de GPS, então as colunas de GPS não são oferecidas.
+        LiveLogExporter.availableSignals(liveData?.outputChannelBlockSize ?: 0)
+            .filterNot { it == LiveLogExporter.GPS_SPEED || it == LiveLogExporter.GPS_LOCATION }
+    }
+    // null = todos os sinais; ao trocar de ECU (outro bloco de canais) a seleção volta a "todos".
+    var chosenSignals by remember(signalNames) { mutableStateOf<Set<String>?>(null) }
 
     if (showSavedLogsDialog) {
         SavedLogsDialogDesktop(
@@ -137,7 +145,9 @@ internal fun RealTimeMonitorScreenDesktop(
                     FilledTonalButton(
                         onClick = {
                             if (logState.isRecording) {
-                                controller.stopLogCapture()
+                                // "Todos" vai como vazio: após uma queda de conexão a lista da tela
+                                // encolhe para as colunas básicas e não pode limitar o que foi gravado.
+                                controller.stopLogCapture(chosenSignals.orEmpty())
                             } else {
                                 controller.startLogCapture(intervalMs)
                             }
@@ -200,13 +210,6 @@ internal fun RealTimeMonitorScreenDesktop(
                     singleLine = true,
                     modifier = Modifier.width(280.dp)
                 )
-                val signalNames = remember(liveData?.outputChannelBlockSize) {
-                    // O Desktop não tem fonte de GPS, então as colunas de GPS não são oferecidas.
-                    LiveLogExporter.availableSignals(liveData?.outputChannelBlockSize ?: 0)
-                        .filterNot { it == LiveLogExporter.GPS_SPEED || it == LiveLogExporter.GPS_LOCATION }
-                }
-                // null = todos os sinais; ao trocar de ECU (outro bloco de canais) a seleção volta a "todos".
-                var chosenSignals by remember(signalNames) { mutableStateOf<Set<String>?>(null) }
                 var showSignalList by remember { mutableStateOf(false) }
                 val effectiveSignals = chosenSignals ?: signalNames.toSet()
                 androidx.compose.material3.TextButton(onClick = { showSignalList = !showSignalList }) {
@@ -266,7 +269,7 @@ internal fun RealTimeMonitorScreenDesktop(
                     Text(
                         text = logSaveStatus!!,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (logSaveStatus!!.contains("Error", ignoreCase = true) || logSaveStatus!!.contains("erro", ignoreCase = true)) {
+                        color = if (logSaveFailed) {
                             MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
