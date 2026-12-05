@@ -1320,6 +1320,9 @@ object Translations {
         "restore_points_compare_ecu_label" to "ECU",
         "table_undo_button" to "Undo",
         "table_undo_description" to "Undo last write to the ECU",
+        "log_viewer_view_stacked" to "Separate channels",
+        "log_viewer_view_overlay" to "Overlay channels",
+        "log_stats_window" to "Window: %1\$.2f–%2\$.2f s (%3\$d pts)",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -2563,6 +2566,9 @@ object Translations {
         "restore_points_compare_ecu_label" to "ECU",
         "table_undo_button" to "Desfazer",
         "table_undo_description" to "Desfazer a última gravação na ECU",
+        "log_viewer_view_stacked" to "Separar canais",
+        "log_viewer_view_overlay" to "Sobrepor canais",
+        "log_stats_window" to "Janela: %1\$.2f–%2\$.2f s (%3\$d pts)",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -3458,6 +3464,9 @@ object Translations {
         "restore_points_compare_ecu_label" to "ECU",
         "table_undo_button" to "Deshacer",
         "table_undo_description" to "Deshacer la última escritura en la ECU",
+        "log_viewer_view_stacked" to "Separar canales",
+        "log_viewer_view_overlay" to "Superponer canales",
+        "log_stats_window" to "Window: %1\$.2f–%2\$.2f s (%3\$d pts)",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -4353,6 +4362,9 @@ object Translations {
         "restore_points_compare_ecu_label" to "ECU",
         "table_undo_button" to "Annuler",
         "table_undo_description" to "Annule la dernière écriture dans l'ECU",
+        "log_viewer_view_stacked" to "Séparer les canaux",
+        "log_viewer_view_overlay" to "Superposer les canaux",
+        "log_stats_window" to "Window: %1\$.2f–%2\$.2f s (%3\$d pts)",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -5248,6 +5260,9 @@ object Translations {
         "restore_points_compare_ecu_label" to "ECU",
         "table_undo_button" to "Urungkan",
         "table_undo_description" to "Urungkan penulisan terakhir ke ECU",
+        "log_viewer_view_stacked" to "Pisahkan kanal",
+        "log_viewer_view_overlay" to "Tumpuk kanal",
+        "log_stats_window" to "Window: %1\$.2f–%2\$.2f s (%3\$d pts)",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -6139,6 +6154,9 @@ object Translations {
         "restore_points_compare_ecu_label" to "ECU",
         "table_undo_button" to "撤销",
         "table_undo_description" to "撤销对 ECU 的上次写入",
+        "log_viewer_view_stacked" to "分开显示通道",
+        "log_viewer_view_overlay" to "叠加显示通道",
+        "log_stats_window" to "Window: %1\$.2f–%2\$.2f s (%3\$d pts)",
     )
 
     fun forLanguage(language: AppLanguage): Map<String, String> {

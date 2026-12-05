@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -62,6 +66,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.ecucore.EcuLiveData
 import io.ecucore.compare.LogCompareResult
@@ -405,8 +410,11 @@ internal fun LogViewerScreenDesktop(controller: DesktopSpeeduinoController) {
 /** Seleção por nome de coluna, mantida entre logs: colunas ausentes não apagam a escolha. */
 private var rememberedChannels: List<String> = emptyList()
 
+/** Modo do gráfico (faixas separadas ou sobrepostas), mantido enquanto o app está aberto. */
+private var rememberedStacked = true
+
 @Composable
-private fun LogViewerChannels(series: List<LogSeries>, totalSamples: Int) {
+internal fun LogViewerChannels(series: List<LogSeries>, totalSamples: Int) {
     val strings = LocalStrings.current
     val channels = remember(series, strings) {
         buildChannelEntries(series.map { s -> s.name to s.points.map { it.y } }) { key ->
@@ -414,7 +422,6 @@ private fun LogViewerChannels(series: List<LogSeries>, totalSamples: Int) {
             strings[labelKey].takeIf { it != labelKey }
         }
     }
-    val averages = remember(series) { series.associate { s -> s.name to s.points.map { it.y }.average().toFloat() } }
     var selected by remember(series) {
         val names = series.map { it.name }.toSet()
         mutableStateOf(rememberedChannels.filter { it in names }.ifEmpty { defaultChannelSelection(channels) })
@@ -422,20 +429,46 @@ private fun LogViewerChannels(series: List<LogSeries>, totalSamples: Int) {
     var colorSlots by remember(series) { mutableStateOf(assignColorSlots(emptyMap(), selected)) }
     val colors = colorSlots.mapValues { LOG_COLORS[it.value % LOG_COLORS.size] }
 
-    LogChannelPicker(channels, averages, selected, colors) { updated ->
+    fun updateSelection(updated: List<String>) {
         selected = updated
         rememberedChannels = updated
         colorSlots = assignColorSlots(colorSlots, updated)
     }
 
-    val byName = series.associateBy { it.name }
-    val labels = channels.associate { it.name to it.label }
-    LogViewerChart(
-        series = selected.mapNotNull { name ->
+    LogChannelPicker(channels, selected, colors, ::updateSelection)
+
+    val byName = remember(series) { series.associateBy { it.name } }
+    val labels = remember(channels) { channels.associate { it.name to it.label } }
+    val chartSeries = remember(selected, colorSlots, byName, labels) {
+        selected.mapNotNull { name ->
             byName[name]?.copy(name = labels.getValue(name), color = colors.getValue(name))
-        },
-        totalSamples = totalSamples
-    )
+        }
+    }
+    var chartView by remember(series) { mutableStateOf<ChartView?>(null) }
+    val readings = remember(selected, byName, chartView) {
+        val view = chartView ?: return@remember emptyMap()
+        selected.mapNotNull { byName[it] }.associate { s ->
+            s.name to ChannelReading(
+                cursor = view.cursorX?.let { interpolateYAtX(s, it) },
+                stats = computeWindowStats(s.points, view.fromX, view.toX),
+            )
+        }
+    }
+
+    ActiveChannelChips(channels, selected, colors, readings) { updateSelection(selected - it) }
+    LogViewerChart(series = chartSeries, totalSamples = totalSamples, onViewChange = { chartView = it })
+    chartView?.takeIf { chartSeries.isNotEmpty() }?.let { view ->
+        val points = readings.values.maxOfOrNull { it.stats?.count ?: 0 } ?: 0
+        Text(
+            listOfNotNull(
+                strings.format("log_stats_window", view.fromX, view.toX, points),
+                view.cursorX?.let { strings.format("label.timeSeconds", it) },
+                strings.format("label.samples", totalSamples),
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable
@@ -895,15 +928,10 @@ private fun analyzerHeatColor(base: Color, intensity: Double): Color {
     return base.copy(alpha = alpha)
 }
 
-private data class LogSeries(
+internal data class LogSeries(
     val name: String,
     val color: Color,
     val points: List<LogPoint>
-)
-
-private data class LogPoint(
-    val x: Float,
-    val y: Float
 )
 
 private data class SeriesScale(
@@ -923,11 +951,6 @@ private data class ParsedCsvLog(
     val startedAtMs: Long,
     val endedAtMs: Long,
     val sampleCount: Int
-)
-
-private data class SelectedSignalValue(
-    val name: String,
-    val y: Float
 )
 
 private fun buildLogSeries(entries: List<LiveLogEntry>): List<LogSeries> {
@@ -970,8 +993,11 @@ private val LOG_COLORS = listOf(
     Color(0xFF3949AB),
 )
 
+/** Margem do desenho dentro do canvas, em px. */
+private const val CHART_PADDING_PX = 24f
+
 @Composable
-private fun LogViewerChart(series: List<LogSeries>, totalSamples: Int) {
+private fun LogViewerChart(series: List<LogSeries>, totalSamples: Int, onViewChange: (ChartView) -> Unit) {
     val strings = LocalStrings.current
     if (series.isEmpty()) {
         Text(strings["label.selectSignals"], style = MaterialTheme.typography.bodyMedium)
@@ -982,10 +1008,13 @@ private fun LogViewerChart(series: List<LogSeries>, totalSamples: Int) {
     var highlightedRange by remember(totalSamples) { mutableStateOf<Pair<Float, Float>?>(null) }
     var pendingCenterX by remember(totalSamples) { mutableStateOf<Float?>(null) }
     val maxPoints = (800 * zoomFactor).roundToInt().coerceIn(800, 6_000)
-    val downsampled = series.map { it.copy(points = downsamplePoints(it.points, maxPoints)) }
+    var stacked by remember { mutableStateOf(rememberedStacked) }
+    val downsampled = remember(series, maxPoints) {
+        series.map { it.copy(points = downsamplePoints(it.points, maxPoints)) }
+    }
     val basePointCount = downsampled.maxOfOrNull { it.points.size } ?: 1
     val chartWidth = maxOf(720.dp, (basePointCount * 4 * zoomFactor).dp)
-    val chartHeight = 320.dp
+    val chartHeight = chartHeightDp(stacked, series.size).dp
     val horizontal = rememberScrollState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -993,24 +1022,40 @@ private fun LogViewerChart(series: List<LogSeries>, totalSamples: Int) {
     val markerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
     val zoomHighlightColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
     val zoomHighlightStroke = MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)
-    val xMax = downsampled.maxOfOrNull { it.points.lastOrNull()?.x ?: 0f }?.coerceAtLeast(1f) ?: 1f
-    val scales = remember(downsampled) {
-        downsampled.associate { logSeries ->
-            val values = logSeries.points.map { it.y }
-            logSeries.name to SeriesScale(
-                min = values.minOrNull() ?: 0f,
-                max = values.maxOrNull() ?: 1f
+    // Do log completo, para a redução de pontos não cortar o fim da janela nem os picos da escala.
+    val xMax = series.maxOfOrNull { it.points.lastOrNull()?.x ?: 0f }?.coerceAtLeast(1f) ?: 1f
+    // Na ordem das séries: dois canais podem ter o mesmo rótulo.
+    val scales = remember(series) {
+        series.map { logSeries ->
+            SeriesScale(
+                min = logSeries.points.minOfOrNull { it.y } ?: 0f,
+                max = logSeries.points.maxOfOrNull { it.y } ?: 1f
             )
         }
     }
+    val laneGapPx = with(density) { 6.dp.toPx() }
+    val laneLabelPx = with(density) { 16.dp.toPx() }
+    fun laneLayout(canvasHeightPx: Float) = LaneLayout(
+        stacked = stacked,
+        laneCount = series.size,
+        top = CHART_PADDING_PX,
+        height = canvasHeightPx - CHART_PADDING_PX * 2,
+        gap = laneGapPx,
+        labelSpace = laneLabelPx,
+    )
     var selectedX by remember(totalSamples) { mutableStateOf<Float?>(null) }
-    val selectedSignalValues = remember(downsampled, selectedX) {
-        val x = selectedX ?: return@remember emptyList()
-        downsampled.mapNotNull { logSeries ->
-            interpolateYAtX(logSeries, x)?.let { value ->
-                SelectedSignalValue(name = logSeries.name, y = value)
-            }
-        }
+    val contentWidthPx = with(density) { chartWidth.toPx() }
+    LaunchedEffect(totalSamples, contentWidthPx, xMax) {
+        snapshotFlow {
+            val (from, to) = visibleTimeRange(
+                scrollPx = horizontal.value,
+                viewportPx = horizontal.viewportSize,
+                contentWidthPx = contentWidthPx,
+                paddingPx = CHART_PADDING_PX,
+                xMax = xMax,
+            )
+            ChartView(selectedX, from, to)
+        }.collect { onViewChange(it) }
     }
     fun visibleCenterX(): Float {
         val contentWidthPx = with(density) { chartWidth.toPx() }
@@ -1039,9 +1084,20 @@ private fun LogViewerChart(series: List<LogSeries>, totalSamples: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(
+                onClick = {
+                    stacked = !stacked
+                    rememberedStacked = stacked
+                }
+            ) {
+                Icon(
+                    imageVector = if (stacked) Icons.AutoMirrored.Outlined.ShowChart else Icons.Outlined.ViewAgenda,
+                    contentDescription = strings[if (stacked) "log_viewer_view_overlay" else "log_viewer_view_stacked"]
+                )
+            }
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant
@@ -1111,7 +1167,7 @@ private fun LogViewerChart(series: List<LogSeries>, totalSamples: Int) {
                         }
                         .pointerInput(downsampled, zoomFactor) {
                             fun xFromOffset(offset: Offset): Float {
-                                val padding = 24f
+                                val padding = CHART_PADDING_PX
                                 val widthPx = this.size.width.toFloat() - padding * 2f
                                 if (widthPx <= 0f) return selectedX ?: 0f
                                 val normalizedX = ((offset.x - padding) / widthPx).coerceIn(0f, 1f)
@@ -1136,9 +1192,17 @@ private fun LogViewerChart(series: List<LogSeries>, totalSamples: Int) {
                             )
                         }
                 ) {
-                    val padding = 24f
+                    val padding = CHART_PADDING_PX
                     val width = size.width - padding * 2
                     val height = size.height - padding * 2
+                    val lanes = laneLayout(size.height)
+
+                    if (stacked) {
+                        for (index in 1 until downsampled.size) {
+                            val top = lanes.laneTop(index)
+                            drawLine(axisColor, Offset(padding, top), Offset(padding + width, top), 1.5f)
+                        }
+                    }
 
                     highlightedRange?.let { (start, end) ->
                         val startX = padding + (start / xMax) * width
@@ -1178,13 +1242,13 @@ private fun LogViewerChart(series: List<LogSeries>, totalSamples: Int) {
                         strokeWidth = 1.5f
                     )
 
-                    downsampled.forEach { s ->
-                        val scale = scales.getValue(s.name)
+                    downsampled.forEachIndexed { seriesIndex, s ->
+                        val scale = scales[seriesIndex]
                         val path = Path()
                         s.points.forEachIndexed { index, point ->
                             val normalized = scale.normalize(point.y)
                             val x = padding + (point.x / xMax) * width
-                            val y = padding + height - (normalized * height)
+                            val y = lanes.yFor(seriesIndex, normalized)
                             if (index == 0) {
                                 path.moveTo(x, y)
                             } else {
@@ -1207,7 +1271,7 @@ private fun LogViewerChart(series: List<LogSeries>, totalSamples: Int) {
                                     radius = 4f,
                                     center = Offset(
                                         x = padding + (markerX / xMax) * width,
-                                        y = padding + height - (normalized * height)
+                                        y = lanes.yFor(seriesIndex, normalized)
                                     )
                                 )
                             }
@@ -1230,77 +1294,38 @@ private fun LogViewerChart(series: List<LogSeries>, totalSamples: Int) {
                 adapter = rememberScrollbarAdapter(horizontal),
                 modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()
             )
-            AxisRangeLabels(
-                series = downsampled,
-                scales = scales,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 30.dp, top = 8.dp)
-            )
-            AxisRangeLabels(
-                series = downsampled,
-                scales = scales,
-                showMax = false,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 30.dp, bottom = 28.dp)
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(strings.format("label.samples", totalSamples), style = MaterialTheme.typography.labelLarge)
-            downsampled.forEach { s ->
-                val values = s.points.map { it.y }
-                val min = values.minOrNull() ?: 0f
-                val max = values.maxOrNull() ?: 0f
-                val amplitude = max - min
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .background(s.color.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(s.color, RoundedCornerShape(4.dp))
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+            if (stacked) {
+                // Fora da rolagem: o rótulo de cada faixa continua visível com zoom.
+                val lanes = laneLayout(with(density) { chartHeight.toPx() })
+                downsampled.forEachIndexed { index, s ->
                     Text(
-                        "${s.name} ${formatRange(min, max)} amp ${formatAxisValue(amplitude)}",
-                        style = MaterialTheme.typography.labelLarge
+                        text = "${s.name}  ${formatRange(scales[index].min, scales[index].max)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = s.color,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .offset { IntOffset((CHART_PADDING_PX + 4.dp.toPx()).roundToInt(), lanes.laneTop(index).roundToInt()) }
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp)
                     )
                 }
-            }
-        }
-
-        if (selectedSignalValues.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                selectedX?.let { tappedX ->
-                    Text(strings.format("label.timeSeconds", tappedX), style = MaterialTheme.typography.labelLarge)
-                }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    selectedSignalValues.forEach { reading ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Text(
-                                text = formatSignalReading(reading.name, reading.y),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-                }
+            } else {
+                AxisRangeLabels(
+                    series = downsampled,
+                    scales = scales,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 30.dp, top = 8.dp)
+                )
+                AxisRangeLabels(
+                    series = downsampled,
+                    scales = scales,
+                    showMax = false,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 30.dp, bottom = 28.dp)
+                )
             }
         }
     }
@@ -1309,7 +1334,7 @@ private fun LogViewerChart(series: List<LogSeries>, totalSamples: Int) {
 @Composable
 private fun AxisRangeLabels(
     series: List<LogSeries>,
-    scales: Map<String, SeriesScale>,
+    scales: List<SeriesScale>,
     modifier: Modifier = Modifier,
     showMax: Boolean = true
 ) {
@@ -1319,8 +1344,8 @@ private fun AxisRangeLabels(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        series.forEach { logSeries ->
-            val scale = scales[logSeries.name] ?: return@forEach
+        series.forEachIndexed { index, logSeries ->
+            val scale = scales[index]
             val value = if (showMax) scale.max else scale.min
             Text(
                 text = "${logSeries.name} ${if (showMax) "max" else "min"} ${formatAxisValue(value)}",
@@ -1401,10 +1426,6 @@ private fun interpolateYAtX(series: LogSeries, x: Float): Float? {
     if (span <= 0f) return left.y
     val ratio = ((x - left.x) / span).coerceIn(0f, 1f)
     return left.y + (right.y - left.y) * ratio
-}
-
-private fun formatSignalReading(signalName: String, value: Float): String {
-    return "$signalName ${String.format(Locale.US, "%.2f", value)}"
 }
 
 private fun formatAxisValue(value: Float): String {
