@@ -29,7 +29,8 @@ internal fun LogsRouteHost(
     onOpenRestorePoints: () -> Unit = {},
     onOpenFirmwareFlash: () -> Unit = {},
     onOpenLogMap: (String) -> Unit = {},
-    logMapPath: String? = null
+    logMapPath: String? = null,
+    onOpenRunTimes: () -> Unit = {}
 ) {
     when (route) {
         DesktopRoute.Tools,
@@ -46,9 +47,11 @@ internal fun LogsRouteHost(
             onOpenHistoricalLogViewer = onOpenHistoricalLogViewer,
             onOpenRestorePoints = onOpenRestorePoints,
             onOpenFirmwareFlash = onOpenFirmwareFlash,
-            onOpenLogMap = onOpenLogMap
+            onOpenLogMap = onOpenLogMap,
+            onOpenRunTimes = onOpenRunTimes
         )
         DesktopRoute.LogMap -> com.speeduino.manager.desktop.feature.logs.LogMapScreenDesktop(logMapPath)
+        DesktopRoute.RunTimes -> com.speeduino.manager.desktop.feature.logs.RunTimesScreenDesktop()
         DesktopRoute.RestorePoints -> com.speeduino.manager.desktop.feature.app.RestorePointsScreenDesktop(controller)
         DesktopRoute.FirmwareFlash -> com.speeduino.manager.desktop.feature.firmware.FirmwareFlashScreenDesktop(
             controller = controller.firmwareFlash,
