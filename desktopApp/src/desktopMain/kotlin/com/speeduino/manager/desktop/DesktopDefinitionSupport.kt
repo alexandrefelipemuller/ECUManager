@@ -140,12 +140,16 @@ internal class DesktopDefinitionRepository(
      */
     private val firmwareDefinitionsDir = baseDir.resolve("firmware").apply { mkdirs() }
 
-    /** Baixa e valida o INI da versão; devolve a assinatura declarada nele. */
-    fun downloadFirmwareDefinition(version: String): String {
-        val bytes = httpGetBytes(io.ecucore.firmware.SpeeduinoFirmwareCatalog.iniUrl(version))
-        val definition = IniParser.parse("$version.ini", String(bytes, Charsets.ISO_8859_1))
-        require(definition.signature.isNotBlank()) { "INI de $version sem assinatura" }
-        firmwareDefinitionsDir.resolve("$version.ini").writeBytes(bytes)
+    /**
+     * Baixa e valida o INI de um firmware; devolve a assinatura declarada nele. [cacheName] identifica
+     * a variante+versão (ex.: "speeduino-202501.4") e vira o nome do arquivo em cache.
+     */
+    fun downloadFirmwareDefinition(cacheName: String, url: String): String {
+        require(cacheName.isNotBlank() && cacheName.all { it.isLetterOrDigit() || it in "._-" }) { "Nome inválido: $cacheName" }
+        val bytes = httpGetBytes(url)
+        val definition = IniParser.parse("$cacheName.ini", String(bytes, Charsets.ISO_8859_1))
+        require(definition.signature.isNotBlank()) { "INI de $cacheName sem assinatura" }
+        firmwareDefinitionsDir.resolve("$cacheName.ini").writeBytes(bytes)
         return definition.signature
     }
 

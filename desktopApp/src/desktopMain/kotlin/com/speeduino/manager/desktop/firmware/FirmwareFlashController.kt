@@ -6,6 +6,9 @@ import io.ecucore.firmware.FirmwareFormatException
 import io.ecucore.firmware.FirmwareImage
 import io.ecucore.firmware.FirmwareImageValidator
 import io.ecucore.firmware.FirmwareValidation
+import io.ecucore.firmware.FirmwareVariant
+import io.ecucore.firmware.FirmwareVariantSource
+import io.ecucore.firmware.FirmwareVariants
 import io.ecucore.firmware.FlashException
 import io.ecucore.firmware.FlashMethod
 import io.ecucore.firmware.FlashProgress
@@ -30,8 +33,8 @@ internal sealed class FirmwareFlashStatus {
     object Downloading : FirmwareFlashStatus()
     object SavingRestorePoint : FirmwareFlashStatus()
     data class Flashing(val progress: FlashProgress) : FirmwareFlashStatus()
-    /** [reconnecting]: o app vai reconectar sozinho à ECU. */
-    data class Success(val reconnecting: Boolean) : FirmwareFlashStatus()
+    /** [flashed]: versão ou arquivo gravado; [reconnecting]: o app vai reconectar sozinho à ECU. */
+    data class Success(val flashed: String, val reconnecting: Boolean) : FirmwareFlashStatus()
     /** [errorKey] é chave de Localization; [detail] é o texto técnico para o log. */
     data class Failed(val errorKey: String, val detail: String) : FirmwareFlashStatus()
 
@@ -39,6 +42,9 @@ internal sealed class FirmwareFlashStatus {
 }
 
 internal data class FirmwareFlashUiState(
+    val variant: FirmwareVariant = FirmwareVariants.SPEEDUINO,
+    /** Releases da variante atual quando ela vem do GitHub (tag → release); vazio para a oficial. */
+    val githubReleases: Map<String, GitHubFirmwareRelease> = emptyMap(),
     val versions: List<String> = emptyList(),
     val versionsLoading: Boolean = false,
     val versionsFailed: Boolean = false,
@@ -52,15 +58,37 @@ internal data class FirmwareFlashUiState(
     val reconnectAfter: Boolean = true,
     val status: FirmwareFlashStatus = FirmwareFlashStatus.Idle,
     val log: List<String> = emptyList(),
+    /** Notas por versão; ausente = ainda não buscada, null = falhou. */
+    val releaseNotes: Map<String, FirmwareReleaseNotes?> = emptyMap(),
+    val releaseNotesLoading: String? = null,
+    val baseTunes: List<SpeeduinoBaseTune> = emptyList(),
+    val baseTunesLoading: Boolean = false,
+    val baseTunesFailed: Boolean = false,
+    /** Nome do base tune sendo baixado/aplicado. */
+    val baseTuneApplying: String? = null,
 ) {
     val selectedPortEntry: FirmwarePortEntry? get() = ports.firstOrNull { it.systemPortName == selectedPort }
+
+    val selectedRelease: GitHubFirmwareRelease? get() = selectedVersion?.let { githubReleases[it] }
+
+    /** A versão online escolhida tem binário para a placa? (sempre true para a Speeduino oficial). */
+    val firmwareAvailableForBoard: Boolean
+        get() = when (variant.source) {
+            FirmwareVariantSource.SpeeduinoOfficial -> true
+            is FirmwareVariantSource.GitHubReleases ->
+                selectedRelease?.let { variant.firmwareAssetFor(board, it.assets.keys.toList()) } != null
+        }
+
+    /** Rótulo usado no log, no ponto de restauração e no resultado. */
+    val flashLabel: String
+        get() = localFile?.name ?: listOfNotNull(variant.displayName, selectedVersion).joinToString(" ")
 
     /** Fase 2 só grava AVR; DFU/Teensy chegam nas fases 4/5. */
     val boardSupported: Boolean get() = board.method == FlashMethod.STK500V2_SERIAL
 
     val canFlash: Boolean
         get() = !status.isRunning && boardSupported && selectedPort != null &&
-            (localFile != null || selectedVersion != null) &&
+            (localFile != null || (selectedVersion != null && firmwareAvailableForBoard)) &&
             selectedPortEntry?.detection !is BoardDetection.Unsupported
 }
 
@@ -76,8 +104,10 @@ internal class FirmwareFlashController(
     private val disconnectEcu: () -> Unit,
     private val createRestorePoint: suspend (name: String) -> Boolean,
     /** Baixa o INI oficial da versão para o cache e devolve a assinatura declarada nele. */
-    private val downloadFirmwareIni: (version: String) -> String,
+    private val downloadFirmwareIni: (cacheName: String, url: String) -> String,
     private val reconnectSerial: (port: String) -> Unit,
+    /** Importa um .msq sobre a configuração da ECU conectada (confere a assinatura). */
+    private val importMsq: (File) -> Unit,
 ) {
     private val _state = MutableStateFlow(FirmwareFlashUiState())
     val state: StateFlow<FirmwareFlashUiState> = _state.asStateFlow()
@@ -91,21 +121,121 @@ internal class FirmwareFlashController(
         refreshPorts()
     }
 
+    fun selectVariant(variant: FirmwareVariant) {
+        if (variant == _state.value.variant || _state.value.status.isRunning) return
+        _state.update {
+            it.copy(variant = variant, versions = emptyList(), githubReleases = emptyMap(), selectedVersion = null, localFile = null)
+        }
+        loadVersions()
+    }
+
     fun loadVersions() {
+        val variant = _state.value.variant
         _state.update { it.copy(versionsLoading = true, versionsFailed = false) }
         scope.launch {
-            val versions = runCatching {
+            val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    SpeeduinoFirmwareCatalog.parseVersions(String(httpGet(SpeeduinoFirmwareCatalog.VERSIONS_URL)))
+                    when (val source = variant.source) {
+                        FirmwareVariantSource.SpeeduinoOfficial ->
+                            SpeeduinoFirmwareCatalog.parseVersions(String(httpGet(SpeeduinoFirmwareCatalog.VERSIONS_URL))) to emptyList()
+                        is FirmwareVariantSource.GitHubReleases -> {
+                            val releases = SpeeduinoOnlineInfoParser.parseGitHubReleases(String(httpGet(source.releasesApiUrl), Charsets.UTF_8))
+                            releases.map { it.tag } to releases
+                        }
+                    }
+                }
+            }
+            _state.update { s ->
+                // O usuário pode ter trocado de variante enquanto a lista carregava.
+                if (s.variant != variant) return@update s
+                val (versions, releases) = result.getOrNull() ?: (s.versions to s.githubReleases.values.toList())
+                s.copy(
+                    versionsLoading = false,
+                    versionsFailed = result.isFailure,
+                    versions = versions,
+                    githubReleases = releases.associateBy { it.tag },
+                    // Notas das releases do GitHub já vêm na própria lista.
+                    releaseNotes = s.releaseNotes + releases.associate { "${variant.id}:${it.tag}" to it.notes },
+                    selectedVersion = s.selectedVersion ?: versions.firstOrNull(),
+                )
+            }
+        }
+    }
+
+    /** Chave das notas em [FirmwareFlashUiState.releaseNotes]: a mesma tag pode existir em variantes diferentes. */
+    fun notesKey(version: String): String = "${_state.value.variant.id}:$version"
+
+    fun loadReleaseNotes(version: String) {
+        val current = _state.value
+        if (current.variant.source != FirmwareVariantSource.SpeeduinoOfficial) return
+        val key = notesKey(version)
+        if (key in current.releaseNotes || current.releaseNotesLoading == key) return
+        _state.update { it.copy(releaseNotesLoading = key) }
+        scope.launch {
+            val notes = runCatching {
+                withContext(Dispatchers.IO) {
+                    SpeeduinoOnlineInfoParser.parseReleaseNotes(String(httpGet(SpeeduinoFirmwareCatalog.releaseNotesUrl(version))))
+                }
+            }.getOrNull()
+            _state.update {
+                it.copy(
+                    releaseNotes = it.releaseNotes + (key to notes),
+                    releaseNotesLoading = it.releaseNotesLoading.takeIf { v -> v != key },
+                )
+            }
+        }
+    }
+
+    fun loadBaseTunes(force: Boolean = false) {
+        val current = _state.value
+        if (current.baseTunesLoading || (current.baseTunes.isNotEmpty() && !force)) return
+        _state.update { it.copy(baseTunesLoading = true, baseTunesFailed = false) }
+        scope.launch {
+            val tunes = runCatching {
+                withContext(Dispatchers.IO) {
+                    SpeeduinoOnlineInfoParser.parseBaseTunes(String(httpGet(SpeeduinoFirmwareCatalog.BASE_TUNE_INDEX_URL), Charsets.UTF_8))
                 }
             }
             _state.update {
-                it.copy(
-                    versionsLoading = false,
-                    versionsFailed = versions.isFailure,
-                    versions = versions.getOrDefault(it.versions),
-                    selectedVersion = it.selectedVersion ?: versions.getOrNull()?.firstOrNull(),
-                )
+                it.copy(baseTunesLoading = false, baseTunesFailed = tunes.isFailure, baseTunes = tunes.getOrDefault(it.baseTunes))
+            }
+        }
+    }
+
+    /**
+     * Baixa o .msq do base tune (branch da versão da ECU, senão `main`) e importa pela rotina
+     * normal de .msq — que recusa se a assinatura não bater com a ECU conectada.
+     */
+    fun applyBaseTune(tune: SpeeduinoBaseTune, ecuSignature: String?) {
+        if (_state.value.baseTuneApplying != null) return
+        _state.update { it.copy(baseTuneApplying = tune.displayName) }
+        scope.launch {
+            try {
+                val version = SpeeduinoOnlineInfoParser.versionFromSignature(ecuSignature) ?: _state.value.selectedVersion
+                val file = withContext(Dispatchers.IO) {
+                    val urls = SpeeduinoFirmwareCatalog.baseTuneUrls(version, tune.make, tune.filename)
+                    var lastError: Exception? = null
+                    for (url in urls) {
+                        try {
+                            log("Baixando base tune $url")
+                            val bytes = httpGet(url)
+                            return@withContext cacheDir.resolve("tunes").apply { mkdirs() }
+                                .resolve(tune.filename.replace(Regex("[^A-Za-z0-9._ -]"), "_"))
+                                .apply { writeBytes(bytes) }
+                        } catch (e: java.io.IOException) {
+                            lastError = e
+                        }
+                    }
+                    throw lastError ?: java.io.IOException("Base tune indisponível")
+                }
+                importMsq(file)
+                log("Base tune ${tune.displayName} enviado para importação")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("Erro ao baixar base tune: ${e.message}")
+            } finally {
+                _state.update { it.copy(baseTuneApplying = null) }
             }
         }
     }
@@ -150,10 +280,20 @@ internal class FirmwareFlashController(
                 // e o app precisa do INI certo já na primeira reconexão.
                 val version = snapshot.selectedVersion
                 if (snapshot.localFile == null && version != null) {
-                    withContext(Dispatchers.IO) {
-                        runCatching { downloadFirmwareIni(version) }
-                            .onSuccess { log("INI de $version baixado (assinatura \"$it\")") }
-                            .onFailure { log("Aviso: INI de $version não baixado (${it.message}); o catálogo será usado") }
+                    val iniUrl = when (snapshot.variant.source) {
+                        FirmwareVariantSource.SpeeduinoOfficial -> SpeeduinoFirmwareCatalog.iniUrl(version)
+                        is FirmwareVariantSource.GitHubReleases -> snapshot.selectedRelease?.let { r ->
+                            snapshot.variant.iniAssetFor(r.assets.keys.toList())?.let { r.assets[it] }
+                        }
+                    }
+                    if (iniUrl == null) {
+                        log("Aviso: a release não tem .ini; o catálogo será usado")
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            runCatching { downloadFirmwareIni(cacheName(snapshot.variant, version), iniUrl) }
+                                .onSuccess { log("INI de ${snapshot.flashLabel} baixado (assinatura \"$it\")") }
+                                .onFailure { log("Aviso: INI não baixado (${it.message}); o catálogo será usado") }
+                        }
                     }
                 }
                 when (val v = FirmwareImageValidator.validate(image, snapshot.board)) {
@@ -166,7 +306,7 @@ internal class FirmwareFlashController(
                 if (isEcuConnected()) {
                     if (snapshot.saveRestorePoint) {
                         _state.update { it.copy(status = FirmwareFlashStatus.SavingRestorePoint) }
-                        val name = "Antes do firmware ${snapshot.localFile?.name ?: version.orEmpty()}"
+                        val name = "Antes do firmware ${snapshot.flashLabel}"
                         if (!createRestorePoint(name)) {
                             fail("firmware_error_restore_point", "Não foi possível salvar o ponto de restauração")
                             return@launch
@@ -187,7 +327,8 @@ internal class FirmwareFlashController(
                     }
                 }
                 log("Gravação concluída")
-                _state.update { it.copy(status = FirmwareFlashStatus.Success(reconnecting = snapshot.reconnectAfter)) }
+                val flashed = snapshot.flashLabel
+                _state.update { it.copy(status = FirmwareFlashStatus.Success(flashed, reconnecting = snapshot.reconnectAfter)) }
                 if (snapshot.reconnectAfter) {
                     // O firmware novo leva ~1-2 s para subir após sair do bootloader.
                     kotlinx.coroutines.delay(RECONNECT_DELAY_MS)
@@ -209,7 +350,7 @@ internal class FirmwareFlashController(
     }
 
     private fun loadImage(snapshot: FirmwareFlashUiState): FirmwareImage {
-        val file = snapshot.localFile ?: downloadFirmware(requireNotNull(snapshot.selectedVersion), snapshot.board)
+        val file = snapshot.localFile ?: downloadFirmware(snapshot, requireNotNull(snapshot.selectedVersion))
         log("Arquivo: ${file.absolutePath}")
         return when (file.extension.lowercase()) {
             "bin" -> FirmwareImage.fromBin(file.readBytes(), snapshot.board.flashStart)
@@ -217,10 +358,22 @@ internal class FirmwareFlashController(
         }
     }
 
-    private fun downloadFirmware(version: String, board: FirmwareBoard): File {
-        val url = SpeeduinoFirmwareCatalog.firmwareUrl(version, board)
-        val target = cacheDir.apply { mkdirs() }.resolve(url.substringAfterLast('/'))
-        if (target.exists() && target.length() > 0 && SpeeduinoFirmwareCatalog.isCacheable(version)) {
+    private fun downloadFirmware(snapshot: FirmwareFlashUiState, version: String): File {
+        val variant = snapshot.variant
+        val url = when (variant.source) {
+            FirmwareVariantSource.SpeeduinoOfficial -> SpeeduinoFirmwareCatalog.firmwareUrl(version, snapshot.board)
+            is FirmwareVariantSource.GitHubReleases -> {
+                val release = snapshot.selectedRelease ?: throw java.io.IOException("Release $version não encontrada")
+                val asset = variant.firmwareAssetFor(snapshot.board, release.assets.keys.toList())
+                    ?: throw java.io.IOException("A release $version não tem firmware para ${snapshot.board.displayName}")
+                release.assets.getValue(asset)
+            }
+        }
+        // Prefixo da variante+versão: assets de forks costumam ter nomes genéricos (firmware.hex).
+        val fileName = cacheName(variant, version) + "-" + url.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val target = cacheDir.apply { mkdirs() }.resolve(fileName)
+        val cacheable = SpeeduinoFirmwareCatalog.isCacheable(version) && !(snapshot.selectedRelease?.prerelease ?: false)
+        if (target.exists() && target.length() > 0 && cacheable) {
             log("Usando cópia em cache de $version")
             return target
         }
@@ -234,6 +387,9 @@ internal class FirmwareFlashController(
         }
         return target
     }
+
+    private fun cacheName(variant: FirmwareVariant, version: String): String =
+        "${variant.id}-$version".replace(Regex("[^A-Za-z0-9._-]"), "_")
 
     private fun httpGet(url: String): ByteArray {
         val connection = URL(url).openConnection() as HttpURLConnection

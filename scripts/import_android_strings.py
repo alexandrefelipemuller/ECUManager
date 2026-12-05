@@ -40,7 +40,7 @@ body = {}
 # primeiro passo: descobrir chaves existentes por idioma
 cur = None
 for l in src:
-    m = re.match(r"\s*val (EN|PT|ES|FR|ID|ZH) = mapOf\(", l)
+    m = re.match(r"\s*private fun build(EN|PT|ES|FR|ID|ZH)\(\): Map<String, String> = mapOf\(", l)
     if m: cur = m.group(1); body[cur] = set()
     elif cur:
         m2 = re.match(r'\s*"([^"]+)" to ', l)
@@ -48,7 +48,7 @@ for l in src:
         if l == "    )": cur = None
 cur = None
 for l in src:
-    m = re.match(r"\s*val (EN|PT|ES|FR|ID|ZH) = mapOf\(", l)
+    m = re.match(r"\s*private fun build(EN|PT|ES|FR|ID|ZH)\(\): Map<String, String> = mapOf\(", l)
     if m: cur = m.group(1)
     if cur and l == "    )":
         if out and out[-1].strip() and not out[-1].rstrip().endswith(","):

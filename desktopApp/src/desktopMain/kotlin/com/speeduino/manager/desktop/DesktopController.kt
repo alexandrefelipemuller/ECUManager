@@ -1186,11 +1186,12 @@ internal class DesktopSpeeduinoController(
             isEcuConnected = { _connectionState.value.isConnected },
             disconnectEcu = ::disconnect,
             createRestorePoint = { name -> createRestorePointNow(name) },
-            downloadFirmwareIni = { version -> definitionRepository.downloadFirmwareDefinition(version) },
+            downloadFirmwareIni = { name, url -> definitionRepository.downloadFirmwareDefinition(name, url) },
             reconnectSerial = { port ->
                 val baud = _desktopSettings.value.lastSerialBaudRate ?: 115200
                 connectSerial(port, baud)
             },
+            importMsq = ::importConfigFromMsq,
         )
     }
 

@@ -60,5 +60,7 @@ Endpoints:
 1. [x] ecu-core: parser HEX, catálogo, detecção de placa, protocolo STK500v2 (com testes).
 2. [x] `Stk500v2Programmer` (ecu-core) + `JSerialCommFirmwarePort` + tela Ferramentas → Atualizar firmware (só Mega2560). Falta validar em hardware real.
 3. [x] Ponto de restauração antes de gravar, INI oficial da versão (fallback quando o catálogo não tem a assinatura exata) e reconexão automática.
+3.5. [x] Melhorias do Mega: card visual de sucesso/falha, versão atual da ECU, notas da versão, base tunes da Speeduino (github.com/speeduino/Tunes, aplicados pelo importador de .msq).
+3.6. [x] Variantes de firmware (`FirmwareVariants` no ecu-core): Speeduino oficial, Slowduino e Speeduino- (releases do GitHub, asset escolhido por padrão de nome por placa). O Speeduino- precisa publicar os .hex como assets da release.
 4. [ ] STM32 via dfu-util.
 5. [ ] Teensy via teensy_loader_cli.
