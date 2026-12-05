@@ -1318,6 +1318,8 @@ object Translations {
         "restore_points_compare_skipped" to "Not compared (different size or missing on one side): %1\$s",
         "restore_points_compare_point_label" to "Point",
         "restore_points_compare_ecu_label" to "ECU",
+        "table_undo_button" to "Undo",
+        "table_undo_description" to "Undo last write to the ECU",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -2559,6 +2561,8 @@ object Translations {
         "restore_points_compare_skipped" to "Não comparadas (tamanho diferente ou ausentes em um dos lados): %1\$s",
         "restore_points_compare_point_label" to "Ponto",
         "restore_points_compare_ecu_label" to "ECU",
+        "table_undo_button" to "Desfazer",
+        "table_undo_description" to "Desfazer a última gravação na ECU",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -3452,6 +3456,8 @@ object Translations {
         "restore_points_compare_skipped" to "Not compared (different size or missing on one side): %1\$s",
         "restore_points_compare_point_label" to "Point",
         "restore_points_compare_ecu_label" to "ECU",
+        "table_undo_button" to "Deshacer",
+        "table_undo_description" to "Deshacer la última escritura en la ECU",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -4345,6 +4351,8 @@ object Translations {
         "restore_points_compare_skipped" to "Not compared (different size or missing on one side): %1\$s",
         "restore_points_compare_point_label" to "Point",
         "restore_points_compare_ecu_label" to "ECU",
+        "table_undo_button" to "Annuler",
+        "table_undo_description" to "Annule la dernière écriture dans l'ECU",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -5238,6 +5246,8 @@ object Translations {
         "restore_points_compare_skipped" to "Not compared (different size or missing on one side): %1\$s",
         "restore_points_compare_point_label" to "Point",
         "restore_points_compare_ecu_label" to "ECU",
+        "table_undo_button" to "Urungkan",
+        "table_undo_description" to "Urungkan penulisan terakhir ke ECU",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -6127,6 +6137,8 @@ object Translations {
         "restore_points_compare_skipped" to "Not compared (different size or missing on one side): %1\$s",
         "restore_points_compare_point_label" to "Point",
         "restore_points_compare_ecu_label" to "ECU",
+        "table_undo_button" to "撤销",
+        "table_undo_description" to "撤销对 ECU 的上次写入",
     )
 
     fun forLanguage(language: AppLanguage): Map<String, String> {
