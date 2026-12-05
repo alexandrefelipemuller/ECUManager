@@ -1233,6 +1233,7 @@ object Translations {
         "idle_test_live_duty" to "Valve (duty)",
         "idle_test_live_rpm" to "RPM",
         "idle_test_stop_failed" to "The ECU did not confirm the stop. Try again or turn the key off.",
+        "error_log_autosave_failed" to "Could not save the log automatically. Use Save to try again.",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -2364,6 +2365,7 @@ object Translations {
         "idle_test_live_duty" to "Válvula (abertura)",
         "idle_test_live_rpm" to "RPM",
         "idle_test_stop_failed" to "A ECU não confirmou a parada. Tente de novo ou desligue a chave.",
+        "error_log_autosave_failed" to "Não foi possível salvar o log automaticamente. Use Salvar para tentar de novo.",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -3133,6 +3135,7 @@ object Translations {
         "idle_test_live_duty" to "Valve (duty)",
         "idle_test_live_rpm" to "RPM",
         "idle_test_stop_failed" to "The ECU did not confirm the stop. Try again or turn the key off.",
+        "error_log_autosave_failed" to "No se pudo guardar el registro automáticamente. Usa Guardar para intentarlo de nuevo.",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -3902,6 +3905,7 @@ object Translations {
         "idle_test_live_duty" to "Valve (duty)",
         "idle_test_live_rpm" to "RPM",
         "idle_test_stop_failed" to "The ECU did not confirm the stop. Try again or turn the key off.",
+        "error_log_autosave_failed" to "Impossible d’enregistrer le journal automatiquement. Utilisez Enregistrer pour réessayer.",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -4671,6 +4675,7 @@ object Translations {
         "idle_test_live_duty" to "Valve (duty)",
         "idle_test_live_rpm" to "RPM",
         "idle_test_stop_failed" to "The ECU did not confirm the stop. Try again or turn the key off.",
+        "error_log_autosave_failed" to "Could not save the log automatically. Use Save to try again.",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -5436,6 +5441,7 @@ object Translations {
         "idle_test_live_duty" to "Valve (duty)",
         "idle_test_live_rpm" to "RPM",
         "idle_test_stop_failed" to "The ECU did not confirm the stop. Try again or turn the key off.",
+        "error_log_autosave_failed" to "无法自动保存日志。请点击“保存”重试。",
     )
 
     fun forLanguage(language: AppLanguage): Map<String, String> {

@@ -222,6 +222,8 @@ internal class DesktopSpeeduinoController(
     val lastSavedLogPath = _lastSavedLogPath.asStateFlow()
     private val _logSaveStatus = MutableStateFlow<String?>(null)
     val logSaveStatus = _logSaveStatus.asStateFlow()
+    private val _logSaveFailed = MutableStateFlow(false)
+    val logSaveFailed = _logSaveFailed.asStateFlow()
     private val _analyzerLogFile = MutableStateFlow<String?>(null)
     val analyzerLogFile = _analyzerLogFile.asStateFlow()
     private val _analyzerResult = MutableStateFlow<AnalyzerResult?>(null)
@@ -1676,14 +1678,42 @@ internal class DesktopSpeeduinoController(
     }
 
     fun startLogCapture(intervalMs: Long) {
+        _logSaveStatus.value = null
+        _logSaveFailed.value = false
         logRecorder.start(intervalMs)
     }
 
-    fun stopLogCapture() {
+    /** Para a captura e já salva o log; [selectedSignals] como em [saveLogSnapshot] (vazio = todos). */
+    fun stopLogCapture(selectedSignals: Set<String> = emptySet()) {
+        if (!logRecorder.state.value.isRecording) return
         logRecorder.stop()
-        _logSnapshot.value = logRecorder.snapshot()
+        val snapshot = logRecorder.snapshot()
+        _logSnapshot.value = snapshot
         _logSnapshotSourcePath.value = null
         _logViewerError.value = null
+        autoSaveStoppedLog(snapshot, selectedSignals)
+    }
+
+    /**
+     * Salvamento automático ao parar (mesmo comportamento do app Android): CSV com nome padrão datado.
+     * O salvamento manual continua disponível para renomear ou trocar o formato.
+     */
+    private fun autoSaveStoppedLog(snapshot: LiveLogSnapshot?, selectedSignals: Set<String>) {
+        if (snapshot == null || snapshot.entries.isEmpty()) return
+        val stoppedAt = snapshot.stoppedAtMs ?: System.currentTimeMillis()
+        val stem = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date(stoppedAt))
+        scope.launch(Dispatchers.IO) {
+            val strings = LocalizationManager.currentStrings()
+            try {
+                val file = writeLogFile(snapshot, "speeduino_log_$stem.csv", selectedSignals, LiveLogExportFormat.CSV)
+                _logSaveFailed.value = false
+                _logSaveStatus.value = strings.format("label.logSaveSuccess", file.absolutePath)
+            } catch (e: Exception) {
+                Logger.w(TAG, "Falha ao salvar o log automaticamente: ${e.message ?: "unknown"}")
+                _logSaveFailed.value = true
+                _logSaveStatus.value = strings["error_log_autosave_failed"]
+            }
+        }
     }
 
     fun captureSnapshot() {
@@ -1720,35 +1750,50 @@ internal class DesktopSpeeduinoController(
             try {
                 val snapshot = logRecorder.snapshot()
                 if (snapshot == null || snapshot.entries.isEmpty()) {
+                    _logSaveFailed.value = false
                     _logSaveStatus.value = strings["label.logSaveNoData"]
                     return@launch
                 }
 
-                val rawName = fileName.ifBlank { strings["label.logFilenamePrefix"] }
-                val sanitizedName = rawName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                val baseName = sanitizedName.substringBeforeLast('.').ifBlank { strings["label.logFilenamePrefix"] }
-                val targetDir = java.nio.file.Paths.get(
-                    System.getProperty("user.home"),
-                    "SpeeduinoManagerDesktop",
-                    "logs"
-                )
-                java.nio.file.Files.createDirectories(targetDir)
-                val baseFile = targetDir.resolve("$baseName.${exportFormat.fileExtension}").toFile()
-                val targetFile = uniqueFile(baseFile)
-
-                targetFile.bufferedWriter().use { writer ->
-                    LiveLogExporter.write(writer, exportFormat, snapshot, selectedSignals, producerName = "SpeeduinoManager Desktop")
-                }
-
-                if (exportFormat == LiveLogExportFormat.CSV) {
-                    _lastSavedLogPath.value = targetFile.absolutePath
-                    _analyzerLogFile.value = targetFile.absolutePath
-                }
+                val targetFile = writeLogFile(snapshot, fileName, selectedSignals, exportFormat)
+                _logSaveFailed.value = false
                 _logSaveStatus.value = strings.format("label.logSaveSuccess", targetFile.absolutePath)
             } catch (e: Exception) {
+                _logSaveFailed.value = true
                 _logSaveStatus.value = strings.format("label.logSaveError", e.message ?: "unknown")
             }
         }
+    }
+
+    /** Grava o [snapshot] na pasta de logs, sem sobrescrever arquivos existentes. */
+    private fun writeLogFile(
+        snapshot: LiveLogSnapshot,
+        fileName: String,
+        selectedSignals: Set<String>,
+        exportFormat: LiveLogExportFormat
+    ): File {
+        val strings = LocalizationManager.currentStrings()
+        val rawName = fileName.ifBlank { strings["label.logFilenamePrefix"] }
+        val sanitizedName = rawName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val baseName = sanitizedName.substringBeforeLast('.').ifBlank { strings["label.logFilenamePrefix"] }
+        val targetDir = java.nio.file.Paths.get(
+            System.getProperty("user.home"),
+            "SpeeduinoManagerDesktop",
+            "logs"
+        )
+        java.nio.file.Files.createDirectories(targetDir)
+        val baseFile = targetDir.resolve("$baseName.${exportFormat.fileExtension}").toFile()
+        val targetFile = uniqueFile(baseFile)
+
+        targetFile.bufferedWriter().use { writer ->
+            LiveLogExporter.write(writer, exportFormat, snapshot, selectedSignals, producerName = "SpeeduinoManager Desktop")
+        }
+
+        if (exportFormat == LiveLogExportFormat.CSV) {
+            _lastSavedLogPath.value = targetFile.absolutePath
+            _analyzerLogFile.value = targetFile.absolutePath
+        }
+        return targetFile
     }
 
     private fun uniqueFile(baseFile: File): File {
