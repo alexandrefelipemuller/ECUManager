@@ -15,9 +15,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.net.Socket
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,34 +32,7 @@ import kotlin.test.assertTrue
  */
 class SimulatorIntegrationTest {
 
-    private class Simulator(val script: String) : AutoCloseable {
-        val port = ServerSocket(0).use { it.localPort }
-        private var process: Process? = null
-
-        val available: Boolean
-            get() = simulatorDir().resolve(script).isFile && runCatching {
-                ProcessBuilder("python3", "--version").redirectErrorStream(true).start().waitFor() == 0
-            }.getOrDefault(false)
-
-        fun start(): Boolean {
-            process = ProcessBuilder("python3", "-u", simulatorDir().resolve(script).path, "--host", "127.0.0.1", "--port", port.toString())
-                .redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .start()
-            repeat(100) {
-                if (runCatching { Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", port), 200) } }.isSuccess) return true
-                Thread.sleep(100)
-            }
-            return false
-        }
-
-        override fun close() {
-            process?.destroy()
-            process?.waitFor()
-        }
-    }
-
-    private fun connected(sim: Simulator): EcuClient = EcuClient(
+    private fun connected(sim: TestSimulator): EcuClient = EcuClient(
         connection = EcuTcpConnection("127.0.0.1", sim.port),
         onDataReceived = {},
         onConnectionStateChanged = {},
@@ -74,7 +44,7 @@ class SimulatorIntegrationTest {
     )
 
     private fun runScenario(script: String, family: EcuFamily, speeduinoGuards: Boolean) {
-        val sim = Simulator(script)
+        val sim = TestSimulator(script)
         if (!sim.available) return
         sim.use {
             assertTrue(sim.start(), "simulador $script não abriu a porta ${sim.port}")
@@ -189,8 +159,40 @@ class SimulatorIntegrationTest {
 
     @Test fun ms2EndToEnd() = runScenario("ms2_tcp_simulator.py", EcuFamily.MS2, speeduinoGuards = false)
 
-    companion object {
-        private fun simulatorDir(): File =
-            File(System.getenv("ECU_SIMULATOR_DIR") ?: (System.getProperty("user.home") + "/Projects/EcuManager/simulator"))
+    /** Mínimo por família: conecta, lê dados ao vivo em escala plausível e lê as três tabelas principais. */
+    private fun smoke(script: String, family: EcuFamily) {
+        val sim = TestSimulator(script)
+        if (!sim.available) return
+        sim.use {
+            assertTrue(sim.start(), "simulador $script não abriu a porta ${sim.port}")
+            // Após o disconnect de outro teste, o core abre o socket e só então espera até 3 s; o
+            // simulador MS3 derruba cliente ocioso em 2 s. Deixa a janela passar antes de conectar.
+            Thread.sleep(3_100)
+            val client = connected(sim)
+            try {
+                runBlocking {
+                    assertEquals(family, client.getEcuFamily())
+                    val live = client.readLiveData()
+                    assertTrue(live.rpm in 0..20_000, "rpm fora de faixa: ${live.rpm}")
+                    // o2 é AFR×10 em todos os parsers (147 = 14,7); a UI divide por 10.
+                    assertTrue(live.o2 in 70..250, "AFR×10 fora de faixa: ${live.o2}")
+                    for (table in listOf(client.readVeTable(1).values, client.readIgnitionTable(1).values, client.readAfrTable().values)) {
+                        assertTrue(table.isNotEmpty() && table.all { it.size == table.first().size && it.isNotEmpty() })
+                    }
+                }
+            } finally {
+                client.disconnect()
+            }
+        }
     }
+
+    @Test fun speeduinoSmoke() = smoke("speeduino_tcp_simulator.py", EcuFamily.SPEEDUINO)
+
+    @Test fun ms2Smoke() = smoke("ms2_tcp_simulator.py", EcuFamily.MS2)
+
+    @Test fun ms3Smoke() = smoke("ms3_tcp_simulator.py", EcuFamily.MS3)
+
+    @Test fun megaSpeedSmoke() = smoke("megaspeed_tcp_simulator.py", EcuFamily.MEGASPEED)
+
+    @Test fun rusefiSmoke() = smoke("rusefi_tcp_simulator.py", EcuFamily.RUSEFI)
 }

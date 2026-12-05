@@ -215,3 +215,22 @@ val signMsix by tasks.registering(Exec::class) {
         logger.lifecycle("Signed MSIX: ${outFile.absolutePath}")
     }
 }
+
+// Testes rodam com um user.home descartável (o DesktopController grava configurações e sessões ali)
+// e sem HTTP (o catálogo de .ini não pode decidir o resultado). Os simuladores continuam vindo do
+// app Android, no home real, ou de ECU_SIMULATOR_DIR.
+tasks.named<Test>("desktopTest") {
+    val testHome = layout.buildDirectory.dir("test-home").get().asFile
+    val simulatorDir = System.getenv("ECU_SIMULATOR_DIR")
+        ?: "${System.getProperty("user.home")}/Projects/EcuManager/simulator"
+    doFirst {
+        testHome.deleteRecursively()
+        testHome.mkdirs()
+    }
+    systemProperty("user.home", testHome.absolutePath)
+    environment("ECU_SIMULATOR_DIR", simulatorDir)
+    listOf("http", "https").forEach {
+        systemProperty("$it.proxyHost", "127.0.0.1")
+        systemProperty("$it.proxyPort", "1")
+    }
+}

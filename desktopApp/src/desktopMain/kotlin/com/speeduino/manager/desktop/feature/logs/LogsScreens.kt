@@ -965,7 +965,7 @@ private fun buildLogSeries(
         build(strings["label.iat"], Color(0xFF8D6E63)) { it.intakeTempC.toFloat() },
         build(strings["label.batt"], Color(0xFF388E3C)) { it.batteryDeciVolt.toFloat() / 10f },
         build(strings["label.advance"], Color(0xFF6D4C41)) { it.advanceDeg.toFloat() },
-        build(strings["label.o2"], Color(0xFF00897B)) { it.o2.toFloat() }
+        build(strings["label.o2"], Color(0xFF00897B)) { it.o2.toFloat() / 10f }
     )
 }
 

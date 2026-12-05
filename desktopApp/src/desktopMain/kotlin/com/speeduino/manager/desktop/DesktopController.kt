@@ -1,5 +1,6 @@
 package com.speeduino.manager.desktop
 
+import io.ecucore.model.TableChangeKind
 import io.ecucore.model.basemap.BaseMapAdapter
 import io.ecucore.safety.TableChangeConfirmation
 import io.ecucore.safety.TableUndoStore
@@ -365,6 +366,8 @@ internal class DesktopSpeeduinoController(
 
         connection = newConnection
         client = createTransport(checkNotNull(connection))
+        // O client novo não tem definição .ini: sem isto a reconexão pulava a reaplicação.
+        lastIniDefinitionSignature = null
         _connectionState.value = ConnectionState(ConnectionStatus.Connecting)
 
         pollingJob = scope.launch(Dispatchers.IO) {
@@ -564,6 +567,9 @@ internal class DesktopSpeeduinoController(
 
     private suspend fun <T> withPausedLiveDataStream(
         restartStream: Boolean = true,
+        // Confirmações de gravação (aviso de uso, veículo em movimento, mudança grande). Rodam com o
+        // stream ainda ativo: com a linha muda esperando o usuário, pontes Wi-Fi/serial derrubam a conexão.
+        preauthorize: (suspend (EcuTransport) -> Unit)? = null,
         block: suspend (EcuTransport) -> T
     ): T? {
         return ecuCommandMutex.withLock {
@@ -572,6 +578,7 @@ internal class DesktopSpeeduinoController(
                 return@withLock null
             }
 
+            preauthorize?.invoke(activeClient)
             val wasStreaming = activeClient.isStreaming()
             if (wasStreaming) {
                 activeClient.pauseLiveDataStream()
@@ -585,6 +592,18 @@ internal class DesktopSpeeduinoController(
             }
         }
     }
+
+    /** Como [withPausedLiveDataStream], pedindo antes as confirmações que a gravação exigiria. */
+    private suspend fun <T> withWriteAccess(
+        operation: String,
+        kind: TableChangeKind? = null,
+        values: List<List<Int>>? = null,
+        mapIndex: Int = 1,
+        block: suspend (EcuTransport) -> T
+    ): T? = withPausedLiveDataStream(
+        preauthorize = { it.preauthorizeWrite(operation, kind, values, mapIndex) },
+        block = block,
+    )
 
     fun disconnect() {
         manualDisconnect = true
@@ -640,6 +659,7 @@ internal class DesktopSpeeduinoController(
                     message = "Restaurando sessão local..."
                 )
                 try {
+                    client?.preauthorizeWrite("restoreConfig")
                     syncService.restoreConfigToEcu(
                         client = client ?: throw IllegalStateException("ECU não conectada"),
                         sessionDir = prompt.localSessionDir,
@@ -767,7 +787,7 @@ internal class DesktopSpeeduinoController(
     fun saveEngineConstants(constants: EngineConstants) {
         scope.launch(Dispatchers.IO) {
             try {
-                withPausedLiveDataStream { it.writeEngineConstants(constants) }
+                withWriteAccess("writeEngineConstants") { it.writeEngineConstants(constants) }
                 updateLocalEngineConstants(constants)
                 _engineConstants.value = constants
             } catch (e: Exception) {
@@ -794,7 +814,7 @@ internal class DesktopSpeeduinoController(
     fun saveTriggerSettings(settings: TriggerSettings) {
         scope.launch(Dispatchers.IO) {
             try {
-                withPausedLiveDataStream { it.writeTriggerSettings(settings) }
+                withWriteAccess("writeTriggerSettings") { it.writeTriggerSettings(settings) }
                 updateLocalTriggerSettings(settings)
                 _triggerSettings.value = settings
             } catch (e: Exception) {
@@ -818,7 +838,7 @@ internal class DesktopSpeeduinoController(
     fun saveEngineProtectionConfig(config: EngineProtectionConfig) {
         scope.launch(Dispatchers.IO) {
             try {
-                withPausedLiveDataStream { it.writeEngineProtectionConfig(config, burn = true) }
+                withWriteAccess("writeEngineProtectionConfig") { it.writeEngineProtectionConfig(config, burn = true) }
                 _engineProtectionConfig.value = config
             } catch (e: Exception) {
                 _lastError.value = e.message
@@ -838,7 +858,7 @@ internal class DesktopSpeeduinoController(
 
     suspend fun writePressureCalibration(calibration: PressureCalibration): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            withPausedLiveDataStream { it.writePressureCalibration(calibration, burn = true) }
+            withWriteAccess("writePressureCalibration") { it.writePressureCalibration(calibration, burn = true) }
             Unit
         }.onFailure { _lastError.value = it.message }
     }
@@ -846,9 +866,9 @@ internal class DesktopSpeeduinoController(
     /** Curvas .ini e campos escalares da MS2 (WUE, marcha lenta com motor de passo). */
     internal val ms2CurveBackend = com.speeduino.manager.desktop.feature.configs.Ms2CurveBackend(
         read = { name -> runCatching { requireNotNull(withPausedLiveDataStream { it.readIniCurve(name) }) { "ECU não conectada." } } },
-        write = { name, values -> runCatching { requireNotNull(withPausedLiveDataStream { it.writeIniCurve(name, values) }) { "ECU não conectada." }; Unit } },
+        write = { name, values -> runCatching { requireNotNull(withWriteAccess("writeIniCurve") { it.writeIniCurve(name, values) }) { "ECU não conectada." }; Unit } },
         readFields = { names -> runCatching { requireNotNull(withPausedLiveDataStream { it.readMegaSpeedFieldValues(names) }) { "ECU não conectada." } } },
-        writeField = { name, value -> runCatching { requireNotNull(withPausedLiveDataStream { it.writeMegaSpeedConfigField(name, value) ; true }) { "ECU não conectada." }; Unit } },
+        writeField = { name, value -> runCatching { requireNotNull(withWriteAccess("writeConfigField") { it.writeMegaSpeedConfigField(name, value) ; true }) { "ECU não conectada." }; Unit } },
     )
 
     suspend fun readTpsCalibration(): TpsCalibration? = withContext(Dispatchers.IO) {
@@ -862,7 +882,7 @@ internal class DesktopSpeeduinoController(
 
     suspend fun writeTpsCalibration(calibration: TpsCalibration): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            withPausedLiveDataStream { it.writeTpsCalibration(calibration, burn = true) }
+            withWriteAccess("writeTpsCalibration") { it.writeTpsCalibration(calibration, burn = true) }
             Unit
         }.onFailure { _lastError.value = it.message }
     }
@@ -903,7 +923,7 @@ internal class DesktopSpeeduinoController(
     fun saveVeTable(table: VeTable, mapIndex: Int = 1) {
         scope.launch(Dispatchers.IO) {
             try {
-                withPausedLiveDataStream { tableWriter.writeVe(it, table, mapIndex) }?.orThrow()
+                withWriteAccess("writeVeTable", TableChangeKind.VE, table.values, mapIndex) { tableWriter.writeVe(it, table, mapIndex) }?.orThrow()
                 updateLocalVeTable(table, mapIndex)
                 if (mapIndex == 2) _veTable2.value = table else _veTable.value = table
             } catch (e: Exception) {
@@ -932,7 +952,7 @@ internal class DesktopSpeeduinoController(
     fun saveIgnitionTable(table: IgnitionTable, mapIndex: Int = 1) {
         scope.launch(Dispatchers.IO) {
             try {
-                withPausedLiveDataStream { tableWriter.writeIgnition(it, table, mapIndex) }?.orThrow()
+                withWriteAccess("writeIgnitionTable", TableChangeKind.IGNITION, table.values, mapIndex) { tableWriter.writeIgnition(it, table, mapIndex) }?.orThrow()
                 updateLocalIgnitionTable(table, mapIndex)
                 if (mapIndex == 2) _ignitionTable2.value = table else _ignitionTable.value = table
             } catch (e: Exception) {
@@ -960,7 +980,7 @@ internal class DesktopSpeeduinoController(
     fun saveAfrTable(table: AfrTable) {
         scope.launch(Dispatchers.IO) {
             try {
-                withPausedLiveDataStream { tableWriter.writeAfr(it, table) }?.orThrow()
+                withWriteAccess("writeAfrTable", TableChangeKind.AFR, table.values) { tableWriter.writeAfr(it, table) }?.orThrow()
                 updateLocalAfrTable(table)
                 _afrTable.value = table
             } catch (e: Exception) {
@@ -978,7 +998,7 @@ internal class DesktopSpeeduinoController(
         scope.launch(Dispatchers.IO) {
             try {
                 val outcome = tableChangeConfirmation.withoutConfirmation {
-                    withPausedLiveDataStream { tableWriter.undo(it, key) }
+                    withWriteAccess("undoTableWrite") { tableWriter.undo(it, key) }
                 } ?: return@launch
                 val restored = outcome.orThrow()
                 when (key.kind) {
@@ -1021,7 +1041,7 @@ internal class DesktopSpeeduinoController(
     fun saveDwellTable(table: DwellTable) {
         scope.launch(Dispatchers.IO) {
             try {
-                withPausedLiveDataStream { tableWriter.writeDwell(it, table) }?.orThrow()
+                withWriteAccess("writeDwellTable") { tableWriter.writeDwell(it, table) }?.orThrow()
                 _dwellTable.value = table
             } catch (e: Exception) {
                 _lastError.value = e.message
@@ -1047,7 +1067,7 @@ internal class DesktopSpeeduinoController(
     fun saveIdleControlSettings(settings: IdleControlSettings) {
         scope.launch(Dispatchers.IO) {
             try {
-                withPausedLiveDataStream { it.writeIdleControlSettings(settings) }
+                withWriteAccess("writeIdleControlSettings") { it.writeIdleControlSettings(settings) }
                 updateLocalIdleControlSettings(settings)
                 _idleControlSettings.value = settings
             } catch (e: Exception) {
@@ -1075,7 +1095,7 @@ internal class DesktopSpeeduinoController(
         scope.launch(Dispatchers.IO) {
             try {
                 val normalized = ClosedLoopCorrectionMapper.syncFromAfr(config)
-                withPausedLiveDataStream { it.writeClosedLoopCorrectionConfig(normalized) }
+                withWriteAccess("writeClosedLoopCorrectionConfig") { it.writeClosedLoopCorrectionConfig(normalized) }
                 updateLocalClosedLoopCorrections(normalized)
                 _closedLoopCorrections.value = normalized
             } catch (e: Exception) {
@@ -1124,7 +1144,7 @@ internal class DesktopSpeeduinoController(
     fun saveSecondarySerialConfig(config: SecondarySerialConfig) {
         scope.launch(Dispatchers.IO) {
             try {
-                withPausedLiveDataStream { it.writeSecondarySerialConfig(config, burn = true) }
+                withWriteAccess("writeSecondarySerialConfig") { it.writeSecondarySerialConfig(config, burn = true) }
                 _tuningConfigState.value = _tuningConfigState.value.copy(secondarySerialConfig = config)
             } catch (e: Exception) {
                 _lastError.value = e.message
@@ -1235,6 +1255,7 @@ internal class DesktopSpeeduinoController(
             }
             _configState.value = _configState.value.copy(isBusy = true, message = "Restaurando ponto de restauração...")
             try {
+                activeClient.preauthorizeWrite("restoreConfig")
                 syncService.restoreConfigToEcu(
                     client = activeClient,
                     sessionDir = point.dir,
@@ -1840,6 +1861,7 @@ internal class DesktopSpeeduinoController(
                     afterPath = afterPath,
                     rpmBins = ve.rpmBins,
                     loadBins = ve.loadBins,
+                    loadScale = ve.loadScale,
                     preferredLoadType = ve.loadType
                 )
             } catch (e: Exception) {
@@ -1909,7 +1931,7 @@ internal class DesktopSpeeduinoController(
                     includedClusterIds = if (includedClusterIds.isEmpty()) allClusterIds else includedClusterIds,
                     clusters = result.clusters
                 )
-                withPausedLiveDataStream { it.writeVeTable(updated) }
+                withWriteAccess("writeVeTable", TableChangeKind.VE, updated.values) { it.writeVeTable(updated) }
                 updateLocalVeTable(updated)
                 _veTable.value = updated
                 if (!logPath.isNullOrBlank() && afr != null) {
@@ -1936,7 +1958,7 @@ internal class DesktopSpeeduinoController(
         scope.launch(Dispatchers.IO) {
             val previous = _analyzerUndoVeTable.value ?: return@launch
             try {
-                withPausedLiveDataStream { it.writeVeTable(previous) }
+                withWriteAccess("writeVeTable", TableChangeKind.VE, previous.values) { it.writeVeTable(previous) }
                 updateLocalVeTable(previous)
                 _veTable.value = previous
                 _analyzerUndoVeTable.value = null
@@ -1954,7 +1976,7 @@ internal class DesktopSpeeduinoController(
         scope.launch(Dispatchers.IO) {
             try {
                 var map = generated
-                withPausedLiveDataStream { activeClient ->
+                withWriteAccess("applyBaseMap") { activeClient ->
                     var constantsToWrite: io.ecucore.model.EngineConstants? = generated.engineConstants
                     when (activeClient.getFirmwareInfoCached()?.family) {
                         io.ecucore.model.EcuFamily.MS3 -> map = BaseMapAdapter.adaptToMs3(generated)
