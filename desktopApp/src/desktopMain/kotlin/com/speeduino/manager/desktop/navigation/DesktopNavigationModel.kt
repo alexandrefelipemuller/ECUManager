@@ -61,7 +61,9 @@ internal enum class DesktopRoute(
     RevLimiter("config_rev_limiter_title", "config_rev_limiter_title", Icons.Default.Settings),
     Ms2Wue("ms2_wue_title", "ms2_wue_title", Icons.Default.Settings),
     Ms2Idle("ms2_idle_title", "ms2_idle_title", Icons.Default.Settings),
-    IdleValveTest("idle_test_title", "idle_test_title", Icons.Default.Settings)
+    IdleValveTest("idle_test_title", "idle_test_title", Icons.Default.Settings),
+    Ms2Ego("ms2_ego_title", "ms2_ego_title", Icons.Default.Settings),
+    Ms2RevLimiter("ms2_rev_title", "ms2_rev_title", Icons.Default.Settings)
 }
 
 internal fun selectedNavRoute(route: DesktopRoute): DesktopRoute {
@@ -95,7 +97,9 @@ internal fun parentRoute(route: DesktopRoute): DesktopRoute? {
         DesktopRoute.IdleControl,
         DesktopRoute.ClosedLoopCorrections,
         DesktopRoute.EngineProtection,
-        DesktopRoute.RevLimiter -> DesktopRoute.EngineOperation
+        DesktopRoute.RevLimiter,
+        DesktopRoute.Ms2Ego,
+        DesktopRoute.Ms2RevLimiter -> DesktopRoute.EngineOperation
         DesktopRoute.Fuel,
         DesktopRoute.Ignition,
         DesktopRoute.EngineSetup,

@@ -205,6 +205,18 @@ internal fun ScreenHost(
             backend = controller.ms2CurveBackend,
             onBack = { onOpenRoute(DesktopRoute.EngineSetup) },
         )
+        DesktopRoute.Ms2Ego -> com.speeduino.manager.desktop.feature.configs.Ms2EgoScreen(
+            isConnected = connectionState.isConnected,
+            readOnly = controller.readOnlySafeMode.collectAsState().value,
+            backend = controller.ms2CurveBackend,
+            onBack = { onOpenRoute(DesktopRoute.EngineOperation) },
+        )
+        DesktopRoute.Ms2RevLimiter -> com.speeduino.manager.desktop.feature.configs.Ms2RevLimiterScreen(
+            isConnected = connectionState.isConnected,
+            readOnly = controller.readOnlySafeMode.collectAsState().value,
+            backend = controller.ms2CurveBackend,
+            onBack = { onOpenRoute(DesktopRoute.EngineOperation) },
+        )
         DesktopRoute.Tools,
         DesktopRoute.RestorePoints,
         DesktopRoute.FirmwareFlash,
