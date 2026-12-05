@@ -1233,6 +1233,8 @@ object Translations {
         "idle_test_live_duty" to "Valve (duty)",
         "idle_test_live_rpm" to "RPM",
         "idle_test_stop_failed" to "The ECU did not confirm the stop. Try again or turn the key off.",
+        "table_undo_button" to "Undo",
+        "table_undo_description" to "Undo last write to the ECU",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -2364,6 +2366,8 @@ object Translations {
         "idle_test_live_duty" to "Válvula (abertura)",
         "idle_test_live_rpm" to "RPM",
         "idle_test_stop_failed" to "A ECU não confirmou a parada. Tente de novo ou desligue a chave.",
+        "table_undo_button" to "Desfazer",
+        "table_undo_description" to "Desfazer a última gravação na ECU",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -3133,6 +3137,8 @@ object Translations {
         "idle_test_live_duty" to "Valve (duty)",
         "idle_test_live_rpm" to "RPM",
         "idle_test_stop_failed" to "The ECU did not confirm the stop. Try again or turn the key off.",
+        "table_undo_button" to "Deshacer",
+        "table_undo_description" to "Deshacer la última escritura en la ECU",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -3902,6 +3908,8 @@ object Translations {
         "idle_test_live_duty" to "Valve (duty)",
         "idle_test_live_rpm" to "RPM",
         "idle_test_stop_failed" to "The ECU did not confirm the stop. Try again or turn the key off.",
+        "table_undo_button" to "Annuler",
+        "table_undo_description" to "Annule la dernière écriture dans l'ECU",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -4671,6 +4679,8 @@ object Translations {
         "idle_test_live_duty" to "Valve (duty)",
         "idle_test_live_rpm" to "RPM",
         "idle_test_stop_failed" to "The ECU did not confirm the stop. Try again or turn the key off.",
+        "table_undo_button" to "Urungkan",
+        "table_undo_description" to "Urungkan penulisan terakhir ke ECU",
     )
 
     // Cada idioma em sua própria função: juntos, os mapas estouram o limite de 64 KB do <clinit>.
@@ -5436,6 +5446,8 @@ object Translations {
         "idle_test_live_duty" to "Valve (duty)",
         "idle_test_live_rpm" to "RPM",
         "idle_test_stop_failed" to "The ECU did not confirm the stop. Try again or turn the key off.",
+        "table_undo_button" to "撤销",
+        "table_undo_description" to "撤销对 ECU 的上次写入",
     )
 
     fun forLanguage(language: AppLanguage): Map<String, String> {

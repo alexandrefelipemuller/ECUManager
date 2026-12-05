@@ -58,6 +58,7 @@ import io.ecucore.model.DwellTable
 import io.ecucore.model.Color as SharedColor
 import io.ecucore.model.IgnitionTable
 import io.ecucore.model.VeTable
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 @Composable
@@ -99,6 +100,8 @@ internal fun VeTableScreenDesktop(controller: DesktopSpeeduinoController, mapInd
         formatValue = { it.toString() },
         parseValue = { it.toIntOrNull() },
         valueRange = 0..255,
+        quickAdjustDeltas = listOf(-5, -1, 1, 5),
+        quickAdjustPercent = true,
         cellColor = { VeTable.getColorForValue(it).toComposeColor() },
         axisTypeLabel = { if (it.loadType == VeTable.LoadType.TPS) strings["label.alphaNAxis"] else strings["label.speedDensityAxis"] },
         rpmBins = { it.rpmBins },
@@ -119,6 +122,8 @@ internal fun IgnitionTableScreenDesktop(controller: DesktopSpeeduinoController, 
     val liveData by controller.liveData.collectAsState()
     val loadError by controller.lastError.collectAsState()
     val strings = LocalStrings.current
+    // MS2 guarda décimos de grau (valueScale 0.1); as demais famílias, graus inteiros.
+    val valueScale = table?.valueScale ?: 1.0
     MapTableScreen(
         title = if (mapIndex == 1) strings["route.ignitionTable"] else strings["route.ignitionTable2"],
         description = strings["label.mapIgnition"],
@@ -127,10 +132,12 @@ internal fun IgnitionTableScreenDesktop(controller: DesktopSpeeduinoController, 
         onLoad = { controller.loadIgnitionTable(mapIndex) },
         onSave = { controller.saveIgnitionTable(it, mapIndex) },
         undo = rememberTableUndo(controller, UndoKey(UndoTableKind.IGNITION, mapIndex)),
-        formatValue = { it.toString() },
-        parseValue = { it.toIntOrNull() },
-        valueRange = -40..70,
-        cellColor = { IgnitionTable.getColorForValue(it).toComposeColor() },
+        formatValue = { ScaledNumbers.format(it, valueScale) },
+        parseValue = { ScaledNumbers.parse(it, valueScale) },
+        valueRange = ScaledNumbers.toRaw(-40.0, valueScale)..ScaledNumbers.toRaw(70.0, valueScale),
+        // ±1° e ±5°; percentual não faz sentido com avanço negativo.
+        quickAdjustDeltas = listOf(-5.0, -1.0, 1.0, 5.0).map { ScaledNumbers.toRaw(it, valueScale) },
+        cellColor = { IgnitionTable.getColorForValue(floor(it * valueScale).toInt()).toComposeColor() },
         axisTypeLabel = { if (it.loadType == IgnitionTable.LoadType.TPS) strings["label.alphaNAxis"] else strings["label.speedDensityAxis"] },
         rpmBins = { it.rpmBins },
         loadBins = { it.loadBins },
@@ -158,9 +165,12 @@ internal fun AfrTableScreenDesktop(controller: DesktopSpeeduinoController) {
         onLoad = controller::loadAfrTable,
         onSave = controller::saveAfrTable,
         undo = rememberTableUndo(controller, UndoKey(UndoTableKind.AFR)),
-        formatValue = { AfrTable.formatValue(it) },
+        // ScaledNumbers em vez de AfrTable.formatValue: o delta negativo do Somar/Subtrair sai "-0.5".
+        formatValue = { ScaledNumbers.format(it, 0.1) },
         parseValue = { parseAfrValue(it) },
         valueRange = 100..200,
+        quickAdjustDeltas = listOf(-5, -1, 1, 5),
+        quickAdjustPercent = true,
         cellColor = { AfrTable.getColorForValue(it).toComposeColor() },
         axisTypeLabel = { if (it.loadType == AfrTable.LoadType.TPS) strings["label.alphaNAxis"] else strings["label.speedDensityAxis"] },
         rpmBins = { it.rpmBins },
@@ -216,7 +226,7 @@ private fun dwellColor(value: Int): Color {
 }
 
 @Composable
-private fun <T> MapTableScreen(
+private fun <T : Any> MapTableScreen(
     title: String,
     description: String,
     table: T?,
@@ -227,6 +237,8 @@ private fun <T> MapTableScreen(
     formatValue: (Int) -> String,
     parseValue: (String) -> Int?,
     valueRange: IntRange,
+    quickAdjustDeltas: List<Int> = emptyList(),
+    quickAdjustPercent: Boolean = false,
     cellColor: (Int) -> Color,
     axisTypeLabel: (T) -> String,
     rpmBins: (T) -> List<Int>,
@@ -241,6 +253,8 @@ private fun <T> MapTableScreen(
 ) {
     val strings = LocalStrings.current
     var workingTable by remember(table) { mutableStateOf(table) }
+    // Tabela vinda de fora (recarga, gravação, desfazer na ECU) começa um histórico novo.
+    val editHistory = remember(table) { TableEditHistory<T>() }
     var hasChanges by remember { mutableStateOf(false) }
     ReportUnsavedChanges(hasChanges)
     var editTarget by remember { mutableStateOf<TableEditTarget?>(null) }
@@ -278,9 +292,31 @@ private fun <T> MapTableScreen(
     val rowCount = grid.size
     val colCount = rpm.size
 
+    fun applyEdit(edited: T) {
+        val before = workingTable ?: return
+        if (edited == before) return
+        editHistory.record(before, edited)
+        workingTable = edited
+        hasChanges = true
+    }
+
+    /** Desfaz uma edição local; false se não há o que desfazer. Nunca escreve na ECU. */
+    fun undoLocalEdit(): Boolean {
+        val previous = editHistory.undo() ?: return false
+        workingTable = previous
+        hasChanges = editHistory.canUndo
+        selection = null
+        return true
+    }
+
+    // Com um diálogo aberto o atalho não mexe na tabela por trás dele.
+    UndoShortcutEffect {
+        editTarget == null && pendingAction == null && !showUndoConfirm && undoLocalEdit()
+    }
+
     fun applySelectionAction(action: SelectionAction, amount: Int?) {
         val sel = selection ?: return
-        if (workingTable == null) return
+        var edited = workingTable ?: return
         val updatedGrid = when (action) {
             SelectionAction.SET_VALUE -> applySetValue(grid, sel, amount ?: 0, valueRange)
             SelectionAction.ADD_DELTA -> applyAddDelta(grid, sel, amount ?: 0, valueRange)
@@ -292,11 +328,12 @@ private fun <T> MapTableScreen(
                 val newValue = updatedGrid.getOrNull(r)?.getOrNull(c)
                 val oldValue = grid.getOrNull(r)?.getOrNull(c)
                 if (newValue != null && newValue != oldValue) {
-                    workingTable = workingTable?.let { updateCell(it, r, c, newValue) }
+                    edited = updateCell(edited, r, c, newValue)
                 }
             }
         }
-        hasChanges = true
+        // A seleção inteira é um único passo do desfazer.
+        applyEdit(edited)
         selection = null
         pendingAction = null
         selectionInputValue = ""
@@ -478,11 +515,13 @@ private fun <T> MapTableScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = {
-                                selectionInputValue = ""
+                                // Parte do valor da célula inicial, para o ajuste rápido ter de onde sair.
+                                selectionInputValue = grid.getOrNull(activeSelection.startRow)
+                                    ?.getOrNull(activeSelection.startCol)?.let(formatValue).orEmpty()
                                 pendingAction = SelectionAction.SET_VALUE
                             }) { Text(strings["action.selectionSetValue"]) }
                             TextButton(onClick = {
-                                selectionInputValue = ""
+                                selectionInputValue = formatValue(0)
                                 pendingAction = SelectionAction.ADD_DELTA
                             }) { Text(strings["action.selectionAddDelta"]) }
                             TextButton(onClick = { applySelectionAction(SelectionAction.INTERPOLATE, null) }) {
@@ -509,15 +548,16 @@ private fun <T> MapTableScreen(
                 modifier = Modifier.weight(1f)
             ) { Text(strings["action.loadEcu"]) }
             FilledTonalButton(
-                onClick = { workingTable?.let(onSave); hasChanges = false },
+                onClick = { workingTable?.let(onSave); hasChanges = false; editHistory.clear() },
                 enabled = workingTable != null && hasChanges,
                 modifier = Modifier.weight(1f)
             ) { Text(strings["action.saveEcu"]) }
             FilledTonalButton(
-                onClick = { showUndoConfirm = true },
-                enabled = undo.available,
+                // Primeiro as edições locais; só sem elas oferece desfazer a gravação.
+                onClick = { if (!undoLocalEdit()) showUndoConfirm = true },
+                enabled = editHistory.canUndo || undo.available,
                 modifier = Modifier.weight(1f)
-            ) { Text(strings["action.undo"]) }
+            ) { Text(strings[if (editHistory.canUndo) "table_undo_button" else "table_undo_description"]) }
         }
     }
 
@@ -546,11 +586,21 @@ private fun <T> MapTableScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(strings.format("label.recommendedRange", valueRange.first, valueRange.last))
+                    Text(strings.format("label.recommendedRange", formatValue(valueRange.first), formatValue(valueRange.last)))
                     OutlinedTextField(
                         value = selectionInputValue,
                         onValueChange = { selectionInputValue = it },
                         singleLine = true
+                    )
+                    // Somar/Subtrair ajusta o delta digitado: sem percentual e sem o limite da célula.
+                    val isSetValue = action == SelectionAction.SET_VALUE
+                    QuickAdjustRow(
+                        steps = buildQuickAdjustSteps(quickAdjustDeltas, formatValue, quickAdjustPercent && isSetValue),
+                        text = selectionInputValue,
+                        onTextChange = { selectionInputValue = it },
+                        parseValue = parseValue,
+                        formatValue = formatValue,
+                        clampRange = if (isSetValue) valueRange else Int.MIN_VALUE..Int.MAX_VALUE
                     )
                 }
             },
@@ -578,12 +628,23 @@ private fun <T> MapTableScreen(
             title = { Text(strings["action.editValue"]) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(strings.format("label.recommendedRange", valueRange.first, valueRange.last))
+                    Text(strings.format("label.recommendedRange", formatValue(valueRange.first), formatValue(valueRange.last)))
                     OutlinedTextField(
                         value = editValue,
                         onValueChange = { editValue = it },
                         singleLine = true
                     )
+                    // Só nas células: os bins dos eixos têm outra unidade (a carga usa loadScale).
+                    if (editTarget is TableEditTarget.Cell) {
+                        QuickAdjustRow(
+                            steps = buildQuickAdjustSteps(quickAdjustDeltas, formatValue, quickAdjustPercent),
+                            text = editValue,
+                            onTextChange = { editValue = it },
+                            parseValue = parseValue,
+                            formatValue = formatValue,
+                            clampRange = valueRange
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -595,19 +656,16 @@ private fun <T> MapTableScreen(
                             parseValue(editValue)
                         }
                         val target = editTarget
-                        if (parsed != null && target != null) {
-                            workingTable = when (target) {
-                                is TableEditTarget.Cell -> workingTable?.let {
-                                    updateCell(it, target.row, target.col, parsed.coerceIn(valueRange))
+                        val current = workingTable
+                        if (parsed != null && target != null && current != null) {
+                            applyEdit(
+                                when (target) {
+                                    is TableEditTarget.Cell ->
+                                        updateCell(current, target.row, target.col, parsed.coerceIn(valueRange))
+                                    is TableEditTarget.Rpm -> updateRpm(current, target.index, parsed)
+                                    is TableEditTarget.Load -> updateLoad(current, target.index, parsed)
                                 }
-                                is TableEditTarget.Rpm -> workingTable?.let {
-                                    updateRpm(it, target.index, parsed)
-                                }
-                                is TableEditTarget.Load -> workingTable?.let {
-                                    updateLoad(it, target.index, parsed)
-                                }
-                            }
-                            hasChanges = true
+                            )
                         }
                         editTarget = null
                     }
@@ -801,7 +859,7 @@ private fun SharedColor.toComposeColor(): Color {
     return Color(argb)
 }
 
-private fun parseAfrValue(text: String): Int? {
+internal fun parseAfrValue(text: String): Int? {
     val normalized = text.replace(',', '.')
     return when {
         normalized.contains('.') -> normalized.toFloatOrNull()?.let { (it * 10).toInt() }

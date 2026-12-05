@@ -92,6 +92,7 @@ fun main() {
 }
 
 private fun runApp() = application {
+    val undoShortcut = remember { UndoShortcut() }
     ConnectionTrace.enabled = true
     ConnectionTrace.sink = DesktopConnectionTraceSink
     Logger.i("DesktopMain", "Desktop app started with ConnectionTrace enabled")
@@ -103,9 +104,10 @@ private fun runApp() = application {
     Window(
         onCloseRequest = { kotlin.system.exitProcess(0) },
         title = strings["app.windowTitle"],
-        state = rememberWindowState(width = 1400.dp, height = 900.dp)
+        state = rememberWindowState(width = 1400.dp, height = 900.dp),
+        onKeyEvent = undoShortcut::onKeyEvent
     ) {
-        CompositionLocalProvider(LocalStrings provides strings) {
+        CompositionLocalProvider(LocalStrings provides strings, LocalUndoShortcut provides undoShortcut) {
             SpeeduinoDesktopTheme(themeMode) {
                 DesktopAppShell()
             }
