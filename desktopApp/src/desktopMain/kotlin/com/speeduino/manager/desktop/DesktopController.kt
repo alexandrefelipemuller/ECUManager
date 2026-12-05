@@ -75,9 +75,15 @@ import io.ecucore.transport.EcuTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import com.speeduino.manager.desktop.compare.RestorePointDiff
+import com.speeduino.manager.desktop.compare.RestorePointDiffResult
+import com.speeduino.manager.desktop.compare.readPagesForCompare
+import com.speeduino.manager.desktop.compare.restoreCompareSkips
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1293,6 +1299,35 @@ internal class DesktopSpeeduinoController(
             _configState.value = _configState.value.copy(isBusy = false, message = LocalizationManager.currentStrings()["restore_points_create_failed"] + " " + (it.message ?: ""))
         }.isSuccess
     }
+
+    /** Leituras de comparação em andamento: enquanto houver, restaurar e comparar ficam desabilitados. */
+    private val _restoreCompareReads = MutableStateFlow(0)
+    val restoreCompareReads = _restoreCompareReads.asStateFlow()
+
+    /**
+     * Lê as páginas atuais da ECU e as compara com as do ponto de restauração. A leitura roda no
+     * escopo do controller: sair da tela não a interrompe no meio de um frame.
+     */
+    internal suspend fun compareRestorePointWithEcu(point: RestorePoint): Result<RestorePointDiffResult> =
+        scope.async(Dispatchers.IO) {
+            _restoreCompareReads.update { it + 1 }
+            try {
+                runCatching {
+                    val pointPages = configManager.loadConfig(point.dir).mapKeys { (page, _) -> page.toInt() and 0xFF }
+                    var compared = emptyMap<Int, ByteArray>()
+                    val ecuPages = withPausedLiveDataStream { activeClient ->
+                        val skips = restoreCompareSkips(activeClient.getEcuFamily())
+                        compared = pointPages.filterKeys { it !in skips }
+                        val blockSize = activeClient.getSerialCapability().blockingFactor.takeIf { it > 0 } ?: 64
+                        readPagesForCompare(compared) { page, size -> activeClient.readFullPage(page, size, blockSize) }
+                    }
+                    check(!ecuPages.isNullOrEmpty()) { "ECU pages unavailable" }
+                    RestorePointDiff.compare(_activeIniDefinition.value, compared, ecuPages)
+                }
+            } finally {
+                _restoreCompareReads.update { it - 1 }
+            }
+        }.await()
 
     /** Grava o ponto de restauração na ECU, com backup de segurança e checagem de CRC32 (ecu-core). */
     internal fun restoreFromRestorePoint(point: RestorePoint) {

@@ -2,7 +2,8 @@ package com.speeduino.manager.desktop.feature.app
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -31,7 +32,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Pontos de restauração: salvar a configuração atual, restaurar na ECU, exportar ZIP/MSQ, renomear e excluir. */
+/** Pontos de restauração: salvar a configuração atual, comparar com a ECU, restaurar, exportar ZIP/MSQ, renomear e excluir. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RestorePointsScreenDesktop(controller: DesktopSpeeduinoController) {
     val strings = LocalStrings.current
@@ -42,9 +44,23 @@ internal fun RestorePointsScreenDesktop(controller: DesktopSpeeduinoController) 
     var pendingDelete by remember { mutableStateOf<RestorePoint?>(null) }
     var pendingRename by remember { mutableStateOf<RestorePoint?>(null) }
     var creating by remember { mutableStateOf(false) }
-    val canRestore = connectionState.isConnected && !configState.isBusy
+    var comparingId by remember { mutableStateOf<String?>(null) }
+    val readOnly by controller.readOnlySafeMode.collectAsState()
+    val compareReads by controller.restoreCompareReads.collectAsState()
+    val canCompare = connectionState.isConnected && !configState.isBusy && compareReads == 0
+    val canRestore = canCompare && !readOnly
 
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val comparing = points.firstOrNull { it.id == comparingId }
+    if (comparing != null) {
+        RestorePointCompareScreenDesktop(
+            point = comparing,
+            compare = controller::compareRestorePointWithEcu,
+            canRestore = canRestore,
+            readOnly = readOnly,
+            onRestoreClick = { pendingRestore = comparing },
+            onBack = { comparingId = null },
+        )
+    } else Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(strings["restore_points_title"], style = MaterialTheme.typography.headlineSmall)
         Text(strings["restore_points_description"], style = MaterialTheme.typography.bodyMedium)
         Button(onClick = { creating = true }, enabled = !configState.isBusy, modifier = Modifier.fillMaxWidth()) {
@@ -52,6 +68,9 @@ internal fun RestorePointsScreenDesktop(controller: DesktopSpeeduinoController) 
         }
         if (!connectionState.isConnected) {
             Text(strings["restore_points_connect_hint"], style = MaterialTheme.typography.bodySmall)
+        }
+        if (readOnly) {
+            Text(strings["save_disabled_read_only_mode"], style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         configState.message?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         if (points.isEmpty()) {
@@ -66,8 +85,9 @@ internal fun RestorePointsScreenDesktop(controller: DesktopSpeeduinoController) 
                         listOfNotNull(point.ecuFamily, point.firmware, strings.format("restore_points_pages", point.pageCount), formatSize(point.sizeBytes)).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { pendingRestore = point }, enabled = canRestore) { Text(strings["title_restore_configs"]) }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { comparingId = point.id }, enabled = canCompare) { Text(strings["restore_points_compare"]) }
+                        Button(onClick = { pendingRestore = point }, enabled = canRestore) { Text(strings["restore_points_restore_action"]) }
                         OutlinedButton(onClick = {
                             chooseSaveFile(strings["btn_save_configs_zip"], exportFileName(point, "zip"))?.let { controller.exportLatestConfig(it, point.dir) }
                         }, enabled = !configState.isBusy) { Text(strings["btn_save_configs_zip"]) }
@@ -101,7 +121,12 @@ internal fun RestorePointsScreenDesktop(controller: DesktopSpeeduinoController) 
             text = {
                 Text(strings.format("restore_points_restore_confirm", pointTitle(point, strings.format("restore_points_default_name", point.ecuFamily ?: "ECU")), formatDate(point.createdAtEpochMs)))
             },
-            confirmButton = { Button(onClick = { pendingRestore = null; controller.restoreFromRestorePoint(point) }) { Text(strings["btn_confirm"]) } },
+            confirmButton = {
+                // Volta para a lista, onde aparece o andamento da restauração.
+                Button(onClick = { pendingRestore = null; comparingId = null; controller.restoreFromRestorePoint(point) }) {
+                    Text(strings["btn_confirm"])
+                }
+            },
             dismissButton = { OutlinedButton(onClick = { pendingRestore = null }) { Text(strings["action.cancel"]) } },
         )
     }
@@ -136,7 +161,7 @@ private fun NameDialog(title: String, initial: String, confirmLabel: String, onD
     )
 }
 
-private fun pointTitle(point: RestorePoint, fallback: String): String = point.name ?: fallback
+internal fun pointTitle(point: RestorePoint, fallback: String): String = point.name ?: fallback
 
 private fun formatDate(epochMs: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(epochMs))
