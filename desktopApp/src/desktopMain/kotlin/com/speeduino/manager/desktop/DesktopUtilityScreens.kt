@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -58,7 +59,8 @@ internal fun LogsEcuToolsScreenDesktop(
     onOpenHistoricalLogViewer: (String) -> Unit,
     onOpenRestorePoints: () -> Unit = {},
     onOpenFirmwareFlash: () -> Unit = {},
-    onOpenLogMap: (String) -> Unit = {}
+    onOpenLogMap: (String) -> Unit = {},
+    onOpenRunTimes: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     KioskScreenScaffold(
@@ -93,6 +95,7 @@ internal fun LogsEcuToolsScreenDesktop(
             KioskFeatureCard(strings["route.logAnalyzer"], strings["label.toolsLogAnalyzerDesc"], icon = Icons.Default.Analytics, large = true, onClick = onOpenLogAnalyzer)
             KioskFeatureCard(strings["route.beforeAfter"], strings["label.toolsBeforeAfterDesc"], icon = Icons.Default.CompareArrows, large = true, onClick = onOpenBeforeAfter)
             KioskFeatureCard(strings["route.virtualDyno"], strings["label.toolsVirtualDynoDesc"], icon = Icons.Default.Speed, large = true, onClick = onOpenVirtualDyno)
+            KioskFeatureCard(strings["run_times_title"], strings["performance_times_desc"], icon = Icons.Default.Timer, large = true, onClick = onOpenRunTimes)
         }
         KioskPanelCard(strings["nav.sectionMore"]) {
             KioskFeatureCard(strings["restore_points_title"], strings["restore_points_description"], icon = Icons.Default.FolderOpen, large = true, onClick = onOpenRestorePoints)

@@ -1,5 +1,6 @@
 package com.speeduino.manager.desktop
 
+import com.speeduino.manager.performance.SpeedSource
 import io.ecucore.definition.IniCatalogEntry
 import io.ecucore.definition.IniCatalogMatcher
 import io.ecucore.definition.IniDefinition
@@ -320,6 +321,7 @@ internal object DesktopSettingsStore {
     private const val KEY_IMPORTED_DASHBOARD_ID = "imported_dashboard_id"
     private const val KEY_TABLE_DENSITY = "table_density"
     private const val KEY_DISMISSED_HINTS = "dismissed_hints"
+    private const val KEY_SPEED_SOURCE = "performance_speed_source"
 
     fun settingsDir(): File = File(System.getProperty("user.home"), ".speeduino-manager-desktop").apply { mkdirs() }
 
@@ -360,6 +362,18 @@ internal object DesktopSettingsStore {
     fun saveLanguage(language: AppLanguage) {
         val properties = loadProperties(settingsFile())
         properties.setProperty(KEY_LANGUAGE, language.code)
+        storeProperties(settingsFile(), properties)
+    }
+
+    /** Fonte de velocidade escolhida na tela de tempos de corrida. */
+    fun loadSpeedSource(): SpeedSource {
+        val value = loadProperties(settingsFile()).getProperty(KEY_SPEED_SOURCE)
+        return SpeedSource.entries.firstOrNull { it.name == value } ?: SpeedSource.AUTO
+    }
+
+    fun saveSpeedSource(source: SpeedSource) {
+        val properties = loadProperties(settingsFile())
+        properties.setProperty(KEY_SPEED_SOURCE, source.name)
         storeProperties(settingsFile(), properties)
     }
 

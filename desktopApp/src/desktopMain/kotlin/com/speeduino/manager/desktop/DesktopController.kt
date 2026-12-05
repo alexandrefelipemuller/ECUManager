@@ -1776,11 +1776,7 @@ internal class DesktopSpeeduinoController(
         val rawName = fileName.ifBlank { strings["label.logFilenamePrefix"] }
         val sanitizedName = rawName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val baseName = sanitizedName.substringBeforeLast('.').ifBlank { strings["label.logFilenamePrefix"] }
-        val targetDir = java.nio.file.Paths.get(
-            System.getProperty("user.home"),
-            "SpeeduinoManagerDesktop",
-            "logs"
-        )
+        val targetDir = savedLogsDir().toPath()
         java.nio.file.Files.createDirectories(targetDir)
         val baseFile = targetDir.resolve("$baseName.${exportFormat.fileExtension}").toFile()
         val targetFile = uniqueFile(baseFile)

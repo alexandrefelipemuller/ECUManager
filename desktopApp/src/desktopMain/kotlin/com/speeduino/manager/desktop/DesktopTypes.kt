@@ -65,3 +65,7 @@ internal data class BluetoothDeviceInfo(
     val address: String,
     val displayName: String
 )
+
+/** Pasta onde o monitor em tempo real salva os logs. */
+internal fun savedLogsDir(): java.io.File =
+    java.io.File(System.getProperty("user.home"), "SpeeduinoManagerDesktop/logs")
