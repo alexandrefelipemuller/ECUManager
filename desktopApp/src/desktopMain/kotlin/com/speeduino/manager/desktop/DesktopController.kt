@@ -111,6 +111,7 @@ internal class DesktopSpeeduinoController(
         private const val CONNECT_RETRY_ATTEMPTS = 3
         private const val CONNECT_RETRY_DELAY_MS = 1000L
         private const val RECONNECT_DELAY_MS = 2000L
+        private const val IDLE_TEST_STOP_TIMEOUT_MS = 3000L
     }
 
     private val _connectionState = MutableStateFlow(ConnectionState())
@@ -266,6 +267,8 @@ internal class DesktopSpeeduinoController(
     val serialTunnelState = serialTunnelService.state
 
     init {
+        // Fechar a janela encerra o processo (exitProcess): o teste precisa ser desligado antes.
+        Runtime.getRuntime().addShutdownHook(Thread { stopIdleTestBeforeDisconnect() })
         refreshIniDefinitions()
         maybeAutoConnect()
         scope.launch { _connectionState.collect { if (it.isConnected) exitOfflineBrowse() } }
@@ -612,7 +615,51 @@ internal class DesktopSpeeduinoController(
         teardownConnection()
     }
 
+    // ---- Teste da válvula de lenta (MS2/Extra e MegaSpeed) ----
+
+    @Volatile
+    private var idleTestActive = false
+
+    internal val idleValveTest = object : com.speeduino.manager.desktop.feature.configs.IdleValveTestBackend {
+        private suspend fun <T> attempt(block: suspend (EcuTransport) -> T): Result<T> = withContext(Dispatchers.IO) {
+            runCatching { block(checkNotNull(client) { "ECU não conectada." }) }
+        }
+
+        override suspend fun readParams() = attempt { it.readMegaSpeedIdleTestParams() }
+        override suspend fun writeParams(params: io.ecucore.model.MegaSpeedIdleTestParams, pwm: Boolean) =
+            attempt { it.writeMegaSpeedIdleTestParams(params, pwm) }
+
+        override suspend fun execute(command: io.ecucore.model.MegaSpeedTestCommand) = attempt {
+            it.executeMegaSpeedTestCommand(command)
+            if (!command.isOff) idleTestActive = true
+        }
+
+        override suspend fun emergencyStop() = attempt {
+            it.emergencyStopMegaSpeedTest().also { failures -> if (failures == 0) idleTestActive = false }
+        }
+
+        override fun stopIfActive() {
+            if (idleTestActive) scope.launch { emergencyStop() }
+        }
+    }
+
+    /**
+     * O watchdog do teste vive no client: se a conexão ou o app forem encerrados antes dele, a ECU
+     * ficaria em modo de teste. Por isso o desligamento aqui é síncrono (com prazo).
+     */
+    private fun stopIdleTestBeforeDisconnect() {
+        if (!idleTestActive) return
+        val activeClient = client ?: return
+        runCatching {
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(IDLE_TEST_STOP_TIMEOUT_MS) { activeClient.emergencyStopMegaSpeedTest() }
+            }
+        }.onFailure { Logger.w(TAG, "Falha ao desligar o teste da válvula de lenta: ${it.message}") }
+        idleTestActive = false
+    }
+
     private fun teardownConnection() {
+        stopIdleTestBeforeDisconnect()
         pollingJob?.cancel()
         pollingJob = null
         client?.stopLiveDataStream()

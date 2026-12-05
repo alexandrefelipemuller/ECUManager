@@ -15,9 +15,11 @@ Cross-platform client for Speeduino and MegaSquirt/rusEFI-family ECUs, built wit
 # Build
 ./gradlew :desktopApp:build
 
-# Tests (shared module logic — protocol, models, parsers)
-./gradlew :shared:desktopTest
-./gradlew :shared:desktopTest --tests "com.speeduino.manager.model.TableValidatorTest"
+# Testes do Desktop (unitários + integração contra os simuladores)
+./gradlew :desktopApp:desktopTest
+./gradlew :desktopApp:desktopTest --tests "com.speeduino.manager.desktop.RealDashTest"
+# Testes do core (protocolo, modelos, parsers)
+(cd ecu-core && ./gradlew desktopTest)
 
 # Package distributables
 ./build-release.sh                       # auto-detects OS (dmg/deb+AppImage/exe)
@@ -48,7 +50,9 @@ This runs the full Gradle build inside a `linux/arm64` Debian container via Dock
 - Expect ~1.5–2h under QEMU emulation on typical dev hardware (vs. minutes natively) — it's CPU-bound Kotlin/Compose compilation, not actually stuck.
 - The resulting `.deb` is a normal `dpkg`/`apt install ./foo.deb` target on the Pi.
 
-Local protocol testing without real hardware: run `python3 simulator/speeduino_tcp_simulator.py --host 0.0.0.0 --port 5555` (from the separate main SpeeduinoManager repo, not this one) and connect the desktop app to `127.0.0.1:5555`.
+Testes de integração usam os simuladores TCP do app Android (`~/Projects/EcuManager/simulator`, ou `ECU_SIMULATOR_DIR`); sem eles os testes passam sem executar e imprimem `AVISO`. A task `desktopTest` usa um `user.home` descartável (`desktopApp/build/test-home`) e bloqueia HTTP. Para testar à mão, rode um simulador e conecte o app em `127.0.0.1:<porta>`.
+
+> A lógica comum (protocolo, modelos, transportes) vive hoje no submódulo `ecu-core` (pacote `io.ecucore`), incluído como composite build. As seções abaixo que falam em `shared/` descrevem o layout antigo.
 
 ## Module layout
 

@@ -381,26 +381,7 @@ internal fun LogViewerScreenDesktop(controller: DesktopSpeeduinoController) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (snapshotSourcePath != null && csvLog != null) {
-                    val orderedSignals = remember(csvLog) { sortSignalsByPriority(csvLog.series.map { it.name }) }
-                    var selected by remember(csvLog) {
-                        mutableStateOf(defaultSelectedSignals(orderedSignals).toSet())
-                    }
-
-                    LogViewerFiltersRow(
-                        signals = orderedSignals,
-                        signalColors = csvLog.series.associate { it.name to it.color },
-                        selectedSignals = selected,
-                        onSelectedSignalsChange = { selected = it },
-                        onToggle = { name ->
-                            selected = if (selected.contains(name)) selected - name else selected + name
-                        }
-                    )
-
-                    LogViewerChart(
-                        series = csvLog.series.filter { selected.contains(it.name) },
-                        totalSamples = csvLog.sampleCount
-                    )
-
+                    LogViewerChannels(csvLog.series, csvLog.sampleCount)
                     LogMetadataSummary(
                         startedAtMs = csvLog.startedAtMs,
                         endedAtMs = csvLog.endedAtMs,
@@ -409,36 +390,49 @@ internal fun LogViewerScreenDesktop(controller: DesktopSpeeduinoController) {
                 } else if (entries.isEmpty()) {
                     Text(strings["label.noLogCaptured"], style = MaterialTheme.typography.bodyMedium)
                 } else {
-                    val series = remember(entries, strings) { buildLogSeries(entries, strings) }
-                    val orderedSignals = remember(series) { sortSignalsByPriority(series.map { it.name }) }
-                    var selected by remember(series) {
-                        mutableStateOf(defaultSelectedSignals(orderedSignals).toSet())
-                    }
-
-                    LogViewerFiltersRow(
-                        signals = orderedSignals,
-                        signalColors = series.associate { it.name to it.color },
-                        selectedSignals = selected,
-                        onSelectedSignalsChange = { selected = it },
-                        onToggle = { name ->
-                            selected = if (selected.contains(name)) {
-                                selected - name
-                            } else {
-                                selected + name
-                            }
-                        }
-                    )
-
-                    LogViewerChart(
-                        series = series.filter { selected.contains(it.name) },
-                        totalSamples = entries.size
-                    )
-
+                    val series = remember(entries) { buildLogSeries(entries) }
+                    LogViewerChannels(series, entries.size)
                     LogMetadataSummary(entries = entries)
                 }
             }
         }
     }
+}
+
+/** Seleção por nome de coluna, mantida entre logs: colunas ausentes não apagam a escolha. */
+private var rememberedChannels: List<String> = emptyList()
+
+@Composable
+private fun LogViewerChannels(series: List<LogSeries>, totalSamples: Int) {
+    val strings = LocalStrings.current
+    val channels = remember(series, strings) {
+        buildChannelEntries(series.map { s -> s.name to s.points.map { it.y } }) { key ->
+            val labelKey = "log_channel_$key"
+            strings[labelKey].takeIf { it != labelKey }
+        }
+    }
+    val averages = remember(series) { series.associate { s -> s.name to s.points.map { it.y }.average().toFloat() } }
+    var selected by remember(series) {
+        val names = series.map { it.name }.toSet()
+        mutableStateOf(rememberedChannels.filter { it in names }.ifEmpty { defaultChannelSelection(channels) })
+    }
+    var colorSlots by remember(series) { mutableStateOf(assignColorSlots(emptyMap(), selected)) }
+    val colors = colorSlots.mapValues { LOG_COLORS[it.value % LOG_COLORS.size] }
+
+    LogChannelPicker(channels, averages, selected, colors) { updated ->
+        selected = updated
+        rememberedChannels = updated
+        colorSlots = assignColorSlots(colorSlots, updated)
+    }
+
+    val byName = series.associateBy { it.name }
+    val labels = channels.associate { it.name to it.label }
+    LogViewerChart(
+        series = selected.mapNotNull { name ->
+            byName[name]?.copy(name = labels.getValue(name), color = colors.getValue(name))
+        },
+        totalSamples = totalSamples
+    )
 }
 
 @Composable
@@ -933,156 +927,45 @@ private data class SelectedSignalValue(
     val y: Float
 )
 
-private fun buildLogSeries(
-    entries: List<LiveLogEntry>,
-    strings: com.speeduino.manager.desktop.Strings
-): List<LogSeries> {
+private fun buildLogSeries(entries: List<LiveLogEntry>): List<LogSeries> {
     if (entries.isEmpty()) return emptyList()
     val anchorTimestamp = entries.first().timestampMs
 
-    fun build(
-        name: String,
-        color: Color,
-        extractor: (LiveLogEntry) -> Float
-    ): LogSeries {
-        return LogSeries(
-            name = name,
-            color = color,
-            points = entries.map { entry ->
-                LogPoint(
-                    x = ((entry.timestampMs - anchorTimestamp).coerceAtLeast(0L)) / 1000f,
-                    y = extractor(entry)
-                )
-            }
-        )
-    }
+    fun build(name: String, extractor: (LiveLogEntry) -> Float) = LogSeries(
+        name = name,
+        color = LOG_COLORS.first(),
+        points = entries.map { entry ->
+            LogPoint(
+                x = ((entry.timestampMs - anchorTimestamp).coerceAtLeast(0L)) / 1000f,
+                y = extractor(entry)
+            )
+        }
+    )
 
     return listOf(
-        build(strings["label.rpm"], Color(0xFF2F6B5F)) { it.rpm.toFloat() },
-        build(strings["label.map"], Color(0xFFC37B2C)) { it.mapKpa.toFloat() },
-        build(strings["label.tps"], Color(0xFF5C6BC0)) { it.tps.toFloat() },
-        build(strings["label.coolantShort"], Color(0xFFB04A3B)) { it.coolantTempC.toFloat() },
-        build(strings["label.iat"], Color(0xFF8D6E63)) { it.intakeTempC.toFloat() },
-        build(strings["label.batt"], Color(0xFF388E3C)) { it.batteryDeciVolt.toFloat() / 10f },
-        build(strings["label.advance"], Color(0xFF6D4C41)) { it.advanceDeg.toFloat() },
-        build(strings["label.o2"], Color(0xFF00897B)) { it.o2.toFloat() / 10f }
+        build("rpm") { it.rpm.toFloat() },
+        build("map") { it.mapKpa.toFloat() },
+        build("tps") { it.tps.toFloat() },
+        build("coolant") { it.coolantTempC.toFloat() },
+        build("iat") { it.intakeTempC.toFloat() },
+        build("battery") { it.batteryDeciVolt.toFloat() / 10f },
+        build("advance") { it.advanceDeg.toFloat() },
+        build("afr") { it.o2.toFloat() / 10f }
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LogViewerFiltersRow(
-    signals: List<String>,
-    signalColors: Map<String, Color>,
-    selectedSignals: Set<String>,
-    onSelectedSignalsChange: (Set<String>) -> Unit,
-    onToggle: (String) -> Unit
-) {
-    val strings = LocalStrings.current
-    var query by remember(signals) { mutableStateOf("") }
-    val filterFocusRequester = remember { FocusRequester() }
-    val filteredSignals = remember(signals, query) {
-        val normalizedQuery = query.trim().lowercase()
-        if (normalizedQuery.isBlank()) {
-            signals
-        } else {
-            signals.filter { it.lowercase().contains(normalizedQuery) }
-        }
-    }
-    LaunchedEffect(signals) {
-        filterFocusRequester.requestFocus()
-    }
-    LaunchedEffect(query) {
-        if (query.isNotBlank()) {
-            filterFocusRequester.requestFocus()
-        }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text(strings["label.filterChannels"]) },
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(filterFocusRequester)
-            )
-            FilledTonalButton(
-                onClick = { onSelectedSignalsChange(selectedSignals + filteredSignals) },
-                enabled = filteredSignals.isNotEmpty()
-            ) {
-                Text(strings["label.selectShown"])
-            }
-            FilledTonalButton(
-                onClick = { onSelectedSignalsChange(selectedSignals - filteredSignals.toSet()) },
-                enabled = filteredSignals.any { selectedSignals.contains(it) }
-            ) {
-                Text(strings["label.clearShown"])
-            }
-        }
-
-        Text(
-            text = strings.format("label.channelsSelected", selectedSignals.size, signals.size),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            filteredSignals.forEach { name ->
-                LogSignalChip(
-                    name = name,
-                    color = signalColors[name] ?: MaterialTheme.colorScheme.outline,
-                    selected = selectedSignals.contains(name),
-                    onToggle = { onToggle(name) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LogSignalChip(
-    name: String,
-    color: Color,
-    selected: Boolean,
-    onToggle: () -> Unit
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .background(
-                if (selected) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-                RoundedCornerShape(12.dp)
-            )
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-    ) {
-        androidx.compose.material3.Checkbox(
-            checked = selected,
-            onCheckedChange = { onToggle() }
-        )
-        Box(
-            modifier = Modifier
-                .size(width = 22.dp, height = 4.dp)
-                .background(color, RoundedCornerShape(4.dp))
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(name, style = MaterialTheme.typography.bodySmall)
-    }
-}
+private val LOG_COLORS = listOf(
+    Color(0xFF2F6B5F),
+    Color(0xFFC37B2C),
+    Color(0xFF5C6BC0),
+    Color(0xFFB04A3B),
+    Color(0xFF8D6E63),
+    Color(0xFF388E3C),
+    Color(0xFF6D4C41),
+    Color(0xFF00897B),
+    Color(0xFFD81B60),
+    Color(0xFF3949AB),
+)
 
 @Composable
 private fun LogViewerChart(series: List<LogSeries>, totalSamples: Int) {
@@ -1575,19 +1458,6 @@ private fun parseDesktopCsvLog(path: String): ParsedCsvLog {
         }
     }
 
-    val orderedColors = listOf(
-        Color(0xFF2F6B5F),
-        Color(0xFFC37B2C),
-        Color(0xFF5C6BC0),
-        Color(0xFFB04A3B),
-        Color(0xFF8D6E63),
-        Color(0xFF388E3C),
-        Color(0xFF6D4C41),
-        Color(0xFF00897B),
-        Color(0xFFD81B60),
-        Color(0xFF3949AB),
-    )
-
     val series = valueIndices.mapIndexedNotNull { index, columnIndex ->
         val originalName = headers[columnIndex]
         val detectedUnit = headerUnits[columnIndex]
@@ -1598,7 +1468,7 @@ private fun parseDesktopCsvLog(path: String): ParsedCsvLog {
         } else {
             LogSeries(
                 name = displayName,
-                color = orderedColors[index % orderedColors.size],
+                color = LOG_COLORS[index % LOG_COLORS.size],
                 points = points
             )
         }
@@ -1635,32 +1505,6 @@ private fun decorateSeriesName(originalName: String, unit: String?): String {
     return "$originalName [$unit]"
 }
 
-private fun sortSignalsByPriority(signals: List<String>): List<String> {
-    return signals.sortedWith(compareBy<String> { signalPriority(it) }.thenBy { it.lowercase() })
-}
-
-private fun defaultSelectedSignals(orderedSignals: List<String>): List<String> {
-    val telemetryTokens = listOf(
-        listOf("rpm"),
-        listOf("tps", "throttle"),
-        listOf("lambda", "afr", "o2"),
-        listOf("map_kpa", "mapkpa", "map"),
-        listOf("speed"),
-        listOf("engine_temp", "coolant", "clt"),
-        listOf("air_temp", "iat"),
-        listOf("inj", "injection"),
-        listOf("ignition", "advance", "dwell"),
-        listOf("battery"),
-        listOf("torq", "torque"),
-        listOf("power")
-    )
-    val prioritized = telemetryTokens.mapNotNull { tokens ->
-        orderedSignals.firstOrNull { signalMatchesAny(it, tokens) }
-    }.distinct()
-    if (prioritized.isNotEmpty()) return prioritized.take(8)
-    return orderedSignals.take(8)
-}
-
 private fun splitCsvLine(line: String): List<String> {
     val values = mutableListOf<String>()
     val current = StringBuilder()
@@ -1685,28 +1529,6 @@ private fun splitCsvLine(line: String): List<String> {
     values += current.toString()
     return values
 }
-
-private fun signalPriority(signal: String): Int {
-    return when {
-        signalMatchesAny(signal, listOf("rpm")) -> 0
-        signalMatchesAny(signal, listOf("map", "map_kpa", "mapkpa")) -> 1
-        signalMatchesAny(signal, listOf("tps", "throttle")) -> 2
-        signalMatchesAny(signal, listOf("lambda", "afr", "o2")) -> 3
-        signalMatchesAny(signal, listOf("oil_pressure", "fuel_pressure")) -> 4
-        signalMatchesAny(signal, listOf("speed", "drag")) -> 5
-        signalMatchesAny(signal, listOf("coolant", "clt")) -> 6
-        signalMatchesAny(signal, listOf("air_temp", "iat")) -> 7
-        signalMatchesAny(signal, listOf("ignition", "advance", "dwell")) -> 8
-        signalMatchesAny(signal, listOf("inj", "injection")) -> 9
-        else -> 100
-    }
-}
-
-private fun signalMatchesAny(signal: String, tokens: List<String>): Boolean {
-    val normalized = signal.lowercase()
-    return tokens.any { token -> normalized == token || normalized.contains(token) }
-}
-
 
 @Composable
 private fun SavedLogsDialogDesktop(

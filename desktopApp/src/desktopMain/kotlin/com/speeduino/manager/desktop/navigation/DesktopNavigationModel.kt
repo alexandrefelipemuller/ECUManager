@@ -60,7 +60,8 @@ internal enum class DesktopRoute(
     FirmwareFlash("firmware_title", "firmware_title", Icons.Default.Build),
     RevLimiter("config_rev_limiter_title", "config_rev_limiter_title", Icons.Default.Settings),
     Ms2Wue("ms2_wue_title", "ms2_wue_title", Icons.Default.Settings),
-    Ms2Idle("ms2_idle_title", "ms2_idle_title", Icons.Default.Settings)
+    Ms2Idle("ms2_idle_title", "ms2_idle_title", Icons.Default.Settings),
+    IdleValveTest("idle_test_title", "idle_test_title", Icons.Default.Settings)
 }
 
 internal fun selectedNavRoute(route: DesktopRoute): DesktopRoute {
@@ -89,7 +90,8 @@ internal fun parentRoute(route: DesktopRoute): DesktopRoute? {
         DesktopRoute.SensorsConfig,
         DesktopRoute.SecondarySerial,
         DesktopRoute.Ms2Wue,
-        DesktopRoute.Ms2Idle -> DesktopRoute.EngineSetup
+        DesktopRoute.Ms2Idle,
+        DesktopRoute.IdleValveTest -> DesktopRoute.EngineSetup
         DesktopRoute.IdleControl,
         DesktopRoute.ClosedLoopCorrections,
         DesktopRoute.EngineProtection,

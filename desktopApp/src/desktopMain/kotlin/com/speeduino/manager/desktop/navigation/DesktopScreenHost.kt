@@ -197,6 +197,14 @@ internal fun ScreenHost(
             liveData = liveData,
             onBack = { onOpenRoute(DesktopRoute.EngineSetup) },
         )
+        DesktopRoute.IdleValveTest -> com.speeduino.manager.desktop.feature.configs.IdleValveTestScreen(
+            isConnected = connectionState.isConnected,
+            readOnly = controller.readOnlySafeMode.collectAsState().value,
+            liveData = liveData,
+            actions = controller.idleValveTest,
+            backend = controller.ms2CurveBackend,
+            onBack = { onOpenRoute(DesktopRoute.EngineSetup) },
+        )
         DesktopRoute.Tools,
         DesktopRoute.RestorePoints,
         DesktopRoute.FirmwareFlash,

@@ -177,6 +177,7 @@ internal fun ConfigsTuningScreenDesktop(
     val strings = LocalStrings.current
     val firmware = controller?.firmwareInfo?.collectAsState()?.value
     val isMs2 = firmware?.family == io.ecucore.model.EcuFamily.MS2
+    val hasIdleValveTest = isMs2 || firmware?.family == io.ecucore.model.EcuFamily.MEGASPEED
     KioskScreenScaffold(
         title = strings["route.configsTuning"],
         subtitle = strings["label.configsTuningSubtitle"],
@@ -188,6 +189,9 @@ internal fun ConfigsTuningScreenDesktop(
             if (isMs2) {
                 KioskFeatureCard(strings["ms2_wue_title"], strings["ms2_wue_card_desc"], onClick = { onOpenRoute(com.speeduino.manager.desktop.navigation.DesktopRoute.Ms2Wue) })
                 KioskFeatureCard(strings["ms2_idle_title"], strings["ms2_idle_card_desc"], onClick = { onOpenRoute(com.speeduino.manager.desktop.navigation.DesktopRoute.Ms2Idle) })
+            }
+            if (hasIdleValveTest) {
+                KioskFeatureCard(strings["idle_test_title"], strings["idle_test_card_desc"], onClick = { onOpenRoute(com.speeduino.manager.desktop.navigation.DesktopRoute.IdleValveTest) })
             }
         }
         KioskPanelCard(strings["label.hardwareSection"]) {

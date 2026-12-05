@@ -103,6 +103,7 @@ internal fun VeTableScreenDesktop(controller: DesktopSpeeduinoController, mapInd
         axisTypeLabel = { if (it.loadType == VeTable.LoadType.TPS) strings["label.alphaNAxis"] else strings["label.speedDensityAxis"] },
         rpmBins = { it.rpmBins },
         loadBins = { it.loadBins },
+        loadScale = { it.loadScale },
         values = { it.values },
         updateCell = { t, row, col, value -> t.setValue(row, col, value) },
         updateRpm = { t, index, value -> t.setRpmBin(index, value) },
@@ -133,6 +134,7 @@ internal fun IgnitionTableScreenDesktop(controller: DesktopSpeeduinoController, 
         axisTypeLabel = { if (it.loadType == IgnitionTable.LoadType.TPS) strings["label.alphaNAxis"] else strings["label.speedDensityAxis"] },
         rpmBins = { it.rpmBins },
         loadBins = { it.loadBins },
+        loadScale = { it.loadScale },
         values = { it.values },
         updateCell = { t, row, col, value -> t.setValue(row, col, value) },
         updateRpm = { t, index, value -> t.setRpmBin(index, value) },
@@ -163,6 +165,7 @@ internal fun AfrTableScreenDesktop(controller: DesktopSpeeduinoController) {
         axisTypeLabel = { if (it.loadType == AfrTable.LoadType.TPS) strings["label.alphaNAxis"] else strings["label.speedDensityAxis"] },
         rpmBins = { it.rpmBins },
         loadBins = { it.loadBins },
+        loadScale = { it.loadScale },
         values = { it.values },
         updateCell = { t, row, col, value -> t.setValue(row, col, value) },
         updateRpm = { t, index, value -> t.setRpmBin(index, value) },
@@ -228,6 +231,7 @@ private fun <T> MapTableScreen(
     axisTypeLabel: (T) -> String,
     rpmBins: (T) -> List<Int>,
     loadBins: (T) -> List<Int>,
+    loadScale: (T) -> Double = { 1.0 },
     values: (T) -> List<List<Int>>,
     updateCell: (T, Int, Int, Int) -> T,
     updateRpm: (T, Int, Int) -> T,
@@ -264,10 +268,11 @@ private fun <T> MapTableScreen(
     val rpm = workingTable?.let(rpmBins).orEmpty()
     val load = workingTable?.let(loadBins).orEmpty()
     val grid = workingTable?.let(values).orEmpty()
+    val scale = workingTable?.let(loadScale) ?: 1.0
 
     val activeCurrentLoad = workingTable?.let(liveLoad)
     val activeCell: Pair<Int, Int>? = if (liveCursorEnabled && liveRpm != null && activeCurrentLoad != null && rpm.isNotEmpty() && load.isNotEmpty()) {
-        nearestIndex(rpm, liveRpm) to nearestIndex(load, activeCurrentLoad)
+        nearestIndex(rpm, liveRpm) to nearestIndex(load, liveLoadToRaw(activeCurrentLoad, scale))
     } else null
 
     val rowCount = grid.size
@@ -408,9 +413,9 @@ private fun <T> MapTableScreen(
                         loadOrder.forEach { dataRowIndex ->
                             val loadValue = load.getOrNull(dataRowIndex) ?: return@forEach
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                HeaderCell(loadValue.toString(), highlighted = activeCell?.second == dataRowIndex) {
+                                HeaderCell(formatLoadBin(loadValue, scale), highlighted = activeCell?.second == dataRowIndex) {
                                     editTarget = TableEditTarget.Load(dataRowIndex)
-                                    editValue = loadValue.toString()
+                                    editValue = formatLoadBin(loadValue, scale)
                                 }
                                 grid.getOrNull(dataRowIndex)?.forEachIndexed { colIndex, cell ->
                                     ValueCell(
@@ -584,7 +589,11 @@ private fun <T> MapTableScreen(
             confirmButton = {
                 FilledTonalButton(
                     onClick = {
-                        val parsed = parseValue(editValue)
+                        val parsed = if (editTarget is TableEditTarget.Load) {
+                            parseLoadBin(editValue, scale)
+                        } else {
+                            parseValue(editValue)
+                        }
                         val target = editTarget
                         if (parsed != null && target != null) {
                             workingTable = when (target) {
