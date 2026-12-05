@@ -1,6 +1,7 @@
 package com.speeduino.manager.desktop.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import com.speeduino.manager.desktop.DesktopSpeeduinoController
 import com.speeduino.manager.desktop.ConfigsTuningScreenDesktop
 import com.speeduino.manager.desktop.ClosedLoopCorrectionsScreenDesktop
@@ -60,7 +61,8 @@ internal fun ConfigsRouteHost(
             onOpenIdleControl = onOpenIdleControl,
             onOpenClosedLoopCorrections = onOpenClosedLoopCorrections,
             onOpenEngineProtection = onOpenEngineProtection,
-            onOpenRevLimiter = { onOpenRoute(DesktopRoute.RevLimiter) }
+            isMs2 = controller.firmwareInfo.collectAsState().value?.family == io.ecucore.model.EcuFamily.MS2,
+            onOpenRoute = onOpenRoute
         )
         DesktopRoute.InjectorConfig -> InjectorConfigScreenDesktop(controller)
         DesktopRoute.InputOutputConfig -> InputOutputEditorScreenDesktop(

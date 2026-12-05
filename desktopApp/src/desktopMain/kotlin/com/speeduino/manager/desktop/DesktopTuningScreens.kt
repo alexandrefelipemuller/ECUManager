@@ -207,7 +207,8 @@ internal fun EngineOperationScreenDesktop(
     onOpenIdleControl: () -> Unit,
     onOpenClosedLoopCorrections: () -> Unit,
     onOpenEngineProtection: () -> Unit,
-    onOpenRevLimiter: (() -> Unit)? = null,
+    isMs2: Boolean = false,
+    onOpenRoute: (com.speeduino.manager.desktop.navigation.DesktopRoute) -> Unit = {},
 ) {
     val strings = LocalStrings.current
     KioskScreenScaffold(
@@ -215,9 +216,16 @@ internal fun EngineOperationScreenDesktop(
         subtitle = strings["label.engineOperationSubtitle"],
     ) {
         KioskFeatureCard(strings["route.idleControl"], strings["label.idleControlSubtitle"], onClick = onOpenIdleControl)
-        KioskFeatureCard(strings["route.closedLoopCorrections"], strings["label.closedLoopSubtitle"], onClick = onOpenClosedLoopCorrections)
-        KioskFeatureCard(strings["route.engineProtection"], strings["label.engineProtectionSubtitle"], onClick = onOpenEngineProtection)
-        onOpenRevLimiter?.let { KioskFeatureCard(strings["config_rev_limiter_title"], strings["config_rev_limiter_desc"], onClick = it) }
+        if (isMs2) {
+            // Como no Android: a MS2 tem telas próprias de correção por sonda e de limitador (com o overboost);
+            // as de correções, proteção e limitador do Speeduino ficariam sempre indisponíveis.
+            KioskFeatureCard(strings["ms2_ego_title"], strings["ms2_ego_card_desc"], onClick = { onOpenRoute(com.speeduino.manager.desktop.navigation.DesktopRoute.Ms2Ego) })
+            KioskFeatureCard(strings["ms2_rev_title"], strings["ms2_rev_card_desc"], onClick = { onOpenRoute(com.speeduino.manager.desktop.navigation.DesktopRoute.Ms2RevLimiter) })
+        } else {
+            KioskFeatureCard(strings["route.closedLoopCorrections"], strings["label.closedLoopSubtitle"], onClick = onOpenClosedLoopCorrections)
+            KioskFeatureCard(strings["route.engineProtection"], strings["label.engineProtectionSubtitle"], onClick = onOpenEngineProtection)
+            KioskFeatureCard(strings["config_rev_limiter_title"], strings["config_rev_limiter_desc"], onClick = { onOpenRoute(com.speeduino.manager.desktop.navigation.DesktopRoute.RevLimiter) })
+        }
     }
 }
 
